@@ -1,2 +1,4 @@
 Makefile
 options-n*
+node_modules
+public

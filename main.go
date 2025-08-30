@@ -177,7 +177,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn) (code int, he
 	case "", "/":
 		code = http.StatusMovedPermanently
 		header = http.Header{
-			"Location": []string{"/"},
+			"Location": []string{"/dashboard/"},
 		}
 		return
 	default:
