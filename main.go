@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "github.com/jeremybobbin/money/polygon"
+	"github.com/jeremybobbin/money/polygon"
 	"bufio"
 	"context"
 	"crypto/tls"
@@ -18,6 +18,44 @@ import (
 	"strings"
 	"time"
 )
+
+type PrefixReader struct {
+	prefix string
+	line string
+	r *bufio.Scanner
+}
+
+func NewPrefixReader(r io.Reader, prefix string) *PrefixReader {
+	return &PrefixReader{
+		r: bufio.NewScanner(r),
+		prefix: prefix,
+	}
+}
+
+func (r *PrefixReader) Read(buf []byte) (n int, err error) {
+	for len(buf) > 0 {
+		if len(r.line) != 0 {
+			m := copy(buf, r.line)
+			buf = buf[m:]
+			r.line = r.line[m:]
+			n += m
+			continue
+		} else if !r.r.Scan() {
+			err = io.EOF
+			return
+		} else {
+			r.line = r.r.Text() + "\n"
+		}
+
+		if len(r.prefix) == 0 || strings.HasPrefix(r.line, r.prefix) {
+		} else {
+			r.line = ""
+		}
+	}
+
+	err = r.r.Err()
+	return
+}
 
 func Listen(ctx context.Context, ch chan net.Conn, listener net.Listener) {
 	defer close(ch)
@@ -42,7 +80,7 @@ var (
 	Tickers []string
 )
 
-func ServeHTTP(ctx context.Context) {
+func ServeHTTP(ctx context.Context, client *polygon.Client) {
 	var (
 		err      error
 		listener net.Listener
@@ -173,6 +211,47 @@ func ServeHTTP(ctx context.Context) {
 func handle(ctx context.Context, req *http.Request, conn net.Conn) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK
 
+	if strings.HasPrefix(req.URL.Path, "/tickers/") {
+		prefix := req.URL.Path[len("/tickers/"):]
+		if len(prefix) < 0 {
+			return http.StatusOK, nil, nil
+		}
+
+		path := "./public/tickers"
+
+		log.Println("PREFIX", prefix)
+
+		info, err := os.Stat(path)
+		if err != nil {
+			return http.StatusNotFound, nil, nil
+		} else if info.IsDir() {
+			code = http.StatusMovedPermanently
+			header = http.Header{
+				"Location": []string{req.URL.Path + "/"},
+			}
+			return
+		}
+
+		var (
+			file *os.File
+		)
+
+		if file, err = os.Open(path); err != nil {
+			log.Println("error openning:", err)
+			return http.StatusInternalServerError, nil, nil
+		}
+
+		r = io.NopCloser(NewPrefixReader(file, prefix))
+
+		header = http.Header{
+			"Content-Type":   []string{mime.TypeByExtension(filepath.Ext(path))},
+			"Last-Modified":  []string{info.ModTime().UTC().Format(http.TimeFormat)},
+			"Content-Length": []string{strconv.FormatInt(info.Size(), 10)},
+		}
+
+		return
+	}
+
 	switch req.URL.Path {
 	case "", "/":
 		code = http.StatusMovedPermanently
@@ -226,29 +305,11 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn) (code int, he
 
 func main() {
 	ctx, _ := context.WithCancelCause(context.Background())
-	/*
 	client := &http.Client{
 		//Transport: NewTransport(ctx, 12),
 	}
-	*/
 
-	/*
 	c := polygon.NewClient(client, "iYg_vHnH8uqb4SpOetyQDtOYUoVVGTcW")
-	ch := make(chan polygon.TickerInfo)
 
-	go func() {
-		defer close(ch)
-		//err := polygon.Chains(c, ctx, ch, symbol, 0, 0, 0, date, dur, 1*time.Minute, 0, false, 100)
-		err := polygon.Tickers(c, ctx, ch, 0, false, 100)
-		fmt.Println("err:", err)
-	}()
-
-	for t := range ch {
-		fmt.Printf("%s\n", t.Ticker)
-		Tickers = append(Tickers, t.Ticker)
-	}
-	fmt.Printf("\n")
-	*/
-
-	ServeHTTP(ctx)
+	ServeHTTP(ctx, c)
 }
