@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"log"
@@ -106,12 +107,18 @@ func Options(c *polygon.Client, ctx context.Context, ch chan options.Option, tic
 			return err
 		}
 
+		req.Header.Set("Accept-Encoding", "gzip")
+
 		res, err := c.Http.Do(req)
 		if err != nil {
 			return fmt.Errorf("failed to make request(#%d) to polygon API: %w", i+1, err)
 		}
 
-		dec := json.NewDecoder(res.Body)
+		gunzip, err := gzip.NewReader(res.Body)
+		if err != nil {
+			return fmt.Errorf("failed to decompress response(#%d) from polygon API: %w", i+1, err)
+		}
+		dec := json.NewDecoder(gunzip)
 
 		var r polygon.Response[[]OptionsContract]
 		if err = dec.Decode(&r); err != nil {
@@ -158,6 +165,7 @@ func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, att
 
 	values.Set("apiKey", c.Key)
 	values.Set("active", "true")
+	values.Set("market", "stocks")
 
 	if attr != options.None {
 		values.Set("sort", attr.String())
@@ -198,12 +206,18 @@ func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, att
 			return err
 		}
 
+		req.Header.Set("Accept-Encoding", "gzip")
+
 		res, err := c.Http.Do(req)
 		if err != nil {
 			return fmt.Errorf("failed to make request(#%d) to polygon API: %w", i+1, err)
 		}
 
-		dec := json.NewDecoder(res.Body)
+		gunzip, err := gzip.NewReader(res.Body)
+		if err != nil {
+			return fmt.Errorf("failed to decompress response(#%d) from polygon API: %w", i+1, err)
+		}
+		dec := json.NewDecoder(gunzip)
 
 		var r polygon.Response[[]polygon.Ticker]
 		if err = dec.Decode(&r); err != nil {
@@ -395,6 +409,7 @@ func ServeHTTP(ctx context.Context, client *polygon.Client) {
 					ProtoMajor: 1,
 					ProtoMinor: 1,
 				}
+
 				res.StatusCode, res.Header, res.Body = handle(ctx, req, conn, client)
 				if err != nil {
 					log.Println("error processing request:", err)
@@ -422,29 +437,48 @@ func ServeHTTP(ctx context.Context, client *polygon.Client) {
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK
 
-	if strings.HasPrefix(req.URL.Path, "/tickers/") {
-		prefix := req.URL.Path[len("/tickers/"):]
-		if len(prefix) < 0 {
-			return http.StatusOK, nil, nil
-		}
+	if strings.HasPrefix(req.URL.Path, "/contracts/") {
+	}
 
-		tickers := make(chan polygon.Ticker, 256)
+	var path string
+	if p := strings.Split(req.URL.Path, "/"); len(p) > 1 {
+		path = p[1]
+	}
+
+	switch path {
+	case "":
+		code = http.StatusMovedPermanently
+		header = http.Header{
+			"Location": []string{"/dashboard/"},
+		}
+		return
+
+	case "tickers":
+		log.Println("tickers!")
+		tickers := make(chan polygon.Ticker)
 		go func() {
-			err := Tickers(client, ctx, tickers, 0, false, 0, prefix)
+			err := Tickers(client, ctx, tickers, 0, false, 0, "")
 			if err != nil {
 				log.Println("Tickers error:", err)
 			}
 			close(tickers)
 		}()
 
-		buf := &bytes.Buffer{}
-		for t := range tickers {
-			fmt.Fprintf(buf, "%s\n", t.Ticker)
-		}
+		var w io.WriteCloser
+		r, w = io.Pipe()
 
-		r = io.NopCloser(buf)
+		go func() {
+			for t := range tickers {
+				if len(t.Ticker) >= 2 && t.Ticker[1] == ':' {
+					log.Println("continuing")
+					continue
+				}
+				fmt.Fprintf(w, "%s\n", t.Ticker)
+			}
+		}()
+
 		return
-	} else if strings.HasPrefix(req.URL.Path, "/contracts/") {
+	case "contracts":
 		ticker := req.URL.Path[len("/contracts/"):]
 		if len(ticker) < 0 {
 			return http.StatusBadRequest, nil, nil
@@ -459,7 +493,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			close(ch)
 		}()
 
-		var opts []options.Option
+		opts := make([]options.Option, 0)
 		for result := range ch {
 			log.Println(result)
 			opts = append(opts, result)
@@ -471,15 +505,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}
 
 		r = io.NopCloser(bytes.NewReader(buf))
-		return
-	}
-
-	switch req.URL.Path {
-	case "", "/":
-		code = http.StatusMovedPermanently
-		header = http.Header{
-			"Location": []string{"/dashboard/"},
-		}
 		return
 	default:
 		if req.Method != "GET" {

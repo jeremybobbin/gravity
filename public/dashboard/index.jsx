@@ -9,20 +9,6 @@ export function size(object) {
 	return n
 }
 
-function text(r) {
-	console.log(r)
-	const { statusText } = r
-	switch (r.status) {
-	case 200:
-		return r.text()
-	case 204:
-		throw { ...r, text: statusText}
-	default:
-		return r.text()
-			.then(text => { throw {...r, text: text ? text : statusText } })
-	}
-}
-
 function json(r) {
 	console.log(r)
 	const { statusText } = r
@@ -37,31 +23,22 @@ function json(r) {
 	}
 }
 
-export function Get(url) {
-	return 
-}
+function Tickers({items, rref, ...rest}) {
+	const list = new Array(items.length)
 
-function Tickers({name, value, onChange, choices}) {
-
-	const list = new Array(size(choices))
-
-	let i = 0
-	for (let id in choices) {
-		const { text, type } = choices[id]
-		list[i] = (
+	for (let i = 0; i < items.length; i++) {
+		list[i] = ((
 			<option
-				key={id}
-				value={text}
-			>{text}</option>
-		)
-		i++
+				key={items[i]}
+				value={items[i]}
+			>{items[i]}</option>
+		))
 	}
-
 
 	return (
 		<label htmlFor="search-input">
-			<input onChange={onChange} name={name} value={value} type="text" list="choices"/>
-			<datalist id="choices">
+			<input ref={rref} {...rest} type="text" list="TODO"/>
+			<datalist id="TODO">
 				{list}
 			</datalist>
 		</label>
@@ -70,39 +47,75 @@ function Tickers({name, value, onChange, choices}) {
 
 const Dashboard = () => {
 	const [ticker, setTicker] = useState("")
-	const [tickers, setTickers] = useState({})
+	const [tickers, setTickers] = useState([])
+
 	const [calendar, setCalendar] = useState([])
 
-	useEffect(() => {
-		if (!ticker) {
-			return
-		}
+	const [direction, setDirection] = useState(null)
+	const [type, setType] = useState(null)
 
-		if (ticker in tickers) {
-			console.log("ticker in cohices")
+	const input = useRef(null)
+
+	useEffect(() => {
+		const request = new XMLHttpRequest();
+		request.open("POST", "/tickers", true);
+
+		let i = 0
+
+		request.onreadystatechange = function(e) {
+			switch (request.readyState) {
+			case 3: break;
+			default:
+				return
+			}
+
+			const text = request.responseText.slice(i)
+			if (text.length <= 0) {
+				return
+			}
+
+			let lines = text.split('\n')
+			if (lines.length <= 0) {
+				return
+			}
+
+			if (text[text.length-1] === '\n' && lines[lines.length-1].length > 0) {
+				i += text.length
+			} else {
+				i += text.length-lines[lines.length-1].length
+				lines = lines.slice(0, lines.length-1)
+			}
+
+			setTickers(tickers => tickers.concat(lines))
+		};
+
+		request.send();
+	}, [])
+
+	useEffect(() => {
+		if (ticker === "") {
+			// no-op
+		} else if (tickers.includes(ticker)) {
+			input.current.setCustomValidity("")
 			fetch(`/contracts/${ticker}`)
 				.then(json)
-				.then((r) => (console.log("setting calendar", r), setCalendar(r)))
+				.then((r) => setCalendar(r))
 				.catch((e) => console.log("error setting fetching calendar", e))
+		} else if (input.current) {
+			input.current.setCustomValidity("ticker does not exist")
 		} else {
-			fetch(`/tickers/${ticker}`)
-				.then(text)
-				.then(text => text.split("\n").reduce((a, id) => { a[id] = { id, text: id }; return a }, {}))
-				.then(setTickers)
-				.catch((e) => console.log("error setting tickers", e))
+			console.log("no handle on input")
 		}
 	}, [ticker])
 
 	const chains = {}
 
-	if (calendar && calendar.length > 0) {
-		for (let i = 0; i < calendar.length; i++){
-			if (calendar[i].expiration in chains) {
-				chains[calendar[i].expiration][calendar[i].strike] = calendar[i]
-			} else {
-				chains[calendar[i].expiration] = {}
-				chains[calendar[i].expiration][calendar[i].strike] = calendar[i]
-			}
+	for (let i = 0; calendar && i < calendar.length; i++){
+		if (calendar[i].expiration in chains) {
+			chains[calendar[i].expiration][calendar[i].strike] = calendar[i]
+		} else {
+			chains[calendar[i].expiration] = {}
+			chains[calendar[i].expiration][calendar[i].strike] = calendar[i]
 		}
 	}
 
@@ -120,20 +133,42 @@ const Dashboard = () => {
 
 	return (
 		<div class="d-flex flex-row mt-2 w-100">
-			<Tickers
-				name="ticker"
-				tickers={tickers}
-				value={ticker}
-				onChange={(e) => { const v = e.target.value.toUpperCase().replace(/[^A-Z:]/g, ''); console.log("changed to", v); if (v !== ticker) { setTicker(v) } }}
-			/>
+			<fieldset>
+				<legend></legend>
+				<label for="long">
+					<input checked={direction === "long"} type="radio" id="long" name="direction" value="long" required/>
+					Long
+				</label>
+				<label for="short">
+					<input checked={direction === "short"} type="radio" id="short" name="direction" value="short" />
+					Short
+				</label>
+			</fieldset>
 
 			<fieldset>
 				<legend></legend>
-				<input type="radio" id="call" name="type" value="call" required/>
-				<label for="call">Call</label>
-				<input type="radio" id="put" name="type" value="put" />
-				<label for="put">Put</label>
+				<label for="call">
+					<input checked={direction === "call"} type="radio" id="call" name="type" value="call" required/>
+					Call
+				</label>
+				<label for="put">
+					<input checked={direction === "put"} type="radio" id="put" name="type" value="put" />
+					Put
+				</label>
 			</fieldset>
+
+			<Tickers
+				name="ticker"
+				items={tickers}
+				value={ticker}
+				rref={input}
+				onChange={(e) => {
+					const v = e.target.value.toUpperCase().replace(/[^A-Z:]/g, '');
+					if (v !== ticker) {
+						setTicker(v)
+					}
+				}}
+			/>
 
 			<input
 				type="date"
