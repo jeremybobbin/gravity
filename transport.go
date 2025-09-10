@@ -2,14 +2,11 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
-	"sync"
-	//"fmt"
 	"os"
 	"strings"
-	"io"
-	//"sort"
-	//"time"
+	"sync"
 )
 
 type result struct {
@@ -18,25 +15,25 @@ type result struct {
 }
 
 type job struct {
-	req *http.Request
+	req     *http.Request
 	results chan result
 }
 
 type Transport struct {
 	jobs chan job
-	ctx context.Context
+	ctx  context.Context
 }
 
 func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	j := job{
-		req: r,
+		req:     r,
 		results: make(chan result),
 	}
 
 	select {
 	case <-t.ctx.Done():
 		return nil, t.ctx.Err()
-	case t.jobs<-j:
+	case t.jobs <- j:
 	}
 
 	select {
@@ -51,7 +48,7 @@ func NewTransport(ctx context.Context, n int) *Transport {
 	jobs := make(chan job, n)
 
 	t := &Transport{
-		ctx: ctx,
+		ctx:  ctx,
 		jobs: jobs,
 	}
 
@@ -68,7 +65,7 @@ func NewTransport(ctx context.Context, n int) *Transport {
 				path := strings.Split(j.req.URL.String(), "/")
 				if len(path) > 6 {
 					if strings.HasPrefix(path[6], "O") {
-						if file, err := os.Create(path[6]); err != nil  {
+						if file, err := os.Create(path[6]); err != nil {
 							panic(err)
 						} else {
 							r.res.Body = io.NopCloser(io.TeeReader(r.res.Body, file))
@@ -78,19 +75,19 @@ func NewTransport(ctx context.Context, n int) *Transport {
 						if cursor := j.req.URL.Query()["cursor"]; len(cursor) > 0 {
 							name = cursor[0][0:10]
 						}
-						if file, err := os.Create(name); err != nil  {
+						if file, err := os.Create(name); err != nil {
 							panic(err)
 						} else {
 							r.res.Body = io.NopCloser(io.TeeReader(r.res.Body, file))
 						}
-						
+
 					}
 				}
 
-				select{
+				select {
 				case <-t.ctx.Done():
 					return
-				case j.results<-r:
+				case j.results <- r:
 				}
 				close(j.results)
 			}

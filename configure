@@ -34,8 +34,8 @@ resolve() {
 }
 
 go_files() {
-	go list -f '{{ $v := printf "%s" .Dir -}}  {{ range .GoFiles }} {{- printf "%s/%s\n" $v . -}} {{ end }}'  ./... |
-		sed "s,^$PWD/,,"
+	go list -f '{{ $v := printf "%s" .Dir -}}  {{ range .GoFiles }} {{- printf "%s/%s\n" $v . -}} {{ end }}'  ... |
+		sed -n "s,^$PWD/,,p"
 }
 
 
