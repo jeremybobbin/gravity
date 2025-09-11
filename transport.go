@@ -64,7 +64,9 @@ func NewTransport(ctx context.Context, n int) *Transport {
 
 				path := strings.Split(j.req.URL.String(), "/")
 				if len(path) > 6 {
-					if strings.HasPrefix(path[6], "O") {
+					if true {
+						// no-op
+					} else if strings.HasPrefix(path[6], "O") {
 						if file, err := os.Create(path[6]); err != nil {
 							panic(err)
 						} else {

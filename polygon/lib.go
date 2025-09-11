@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"log"
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
@@ -132,6 +133,7 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 		start.Add(dur).Format("2006-01-02"),
 		values.Encode())
 
+
 	for i, j := 0, 0; ; i++ {
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 		if err != nil {
@@ -210,6 +212,7 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
 // optionals:
 func Options(c *Client, ctx context.Context, ch chan options.Option, ticker string, kind options.Type, strike, peak int, start, end time.Time, attr options.Sort, dsc bool, limit int) error {
+	log.Println("options:", ticker, strike, start, end)
 
 	// An underlying or deliverable associated with an option contract.
 	type Underlying struct {

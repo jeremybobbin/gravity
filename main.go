@@ -506,6 +506,48 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		r = io.NopCloser(bytes.NewReader(buf))
 		return
+	case "chains":
+		key := req.URL.Path[len("/chains/"):]
+		keys := strings.Split(key, "/")
+		if len(keys) < 3 {
+			return http.StatusBadRequest, nil, nil
+		}
+
+		ticker := keys[0]
+		start, err := time.Parse("2006-01-02", keys[1])
+		if err != nil {
+			log.Println("parsing date", err)
+			return http.StatusBadRequest, nil, nil
+		}
+
+		end, err := time.Parse("2006-01-02", keys[2])
+		if err != nil {
+			log.Println("parsing date", err)
+			return http.StatusBadRequest, nil, nil
+		}
+
+		ch := make(chan struct{time.Time; polygon.Chain})
+		go func() {
+			err := polygon.Chains(client, ctx, ch, ticker, options.Any, 0, 0, start, end.Sub(start), time.Hour*24, options.StrikePrice, false, 10)
+			if err != nil {
+				log.Println("fetch tickers error:", err)
+			}
+			close(ch)
+		}()
+
+		m := make(map[time.Time]polygon.Chain, 0)
+		for r := range ch {
+			log.Println("LOOP LOOP LOOP", r)
+			m[r.Time] = r.Chain
+		}
+
+		buf, err := json.Marshal(m)
+		if err != nil {
+			return http.StatusInternalServerError, nil, nil
+		}
+
+		r = io.NopCloser(bytes.NewReader(buf))
+		return
 	default:
 		if req.Method != "GET" {
 			return http.StatusNotFound, nil, nil
@@ -553,7 +595,7 @@ func main() {
 	ctx, _ := context.WithCancelCause(context.Background())
 	client := &http.Client{
 		Timeout: 0,
-		//Transport: NewTransport(ctx, 12),
+		Transport: NewTransport(ctx, 12),
 	}
 
 	c := polygon.NewClient(client, "zVoFSoWRFIdgkTPhQqozh4npMcyp0WmK")

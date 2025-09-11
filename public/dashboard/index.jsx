@@ -46,13 +46,11 @@ function Tickers({items, rref, ...rest}) {
 }
 
 const Dashboard = () => {
-	const [ticker, setTicker] = useState("")
-	const [tickers, setTickers] = useState([])
-
+	const [ticker,   setTicker]   = useState("")
+	const [tickers,  setTickers]  = useState([])
 	const [calendar, setCalendar] = useState([])
-
-	const [direction, setDirection] = useState(null)
-	const [type, setType] = useState(null)
+	const [position, setPosition] = useState(true)
+	const [type,     setType]     = useState(true)
 
 	const input = useRef(null)
 
@@ -111,36 +109,70 @@ const Dashboard = () => {
 	const chains = {}
 
 	for (let i = 0; calendar && i < calendar.length; i++){
-		if (calendar[i].expiration in chains) {
-			chains[calendar[i].expiration][calendar[i].strike] = calendar[i]
+		const date = new Date(calendar[i].expiration).toISOString().slice(0, 10)
+
+		if (date in chains) {
+			chains[date][calendar[i].strike] = calendar[i]
 		} else {
-			chains[calendar[i].expiration] = {}
-			chains[calendar[i].expiration][calendar[i].strike] = calendar[i]
+			chains[date] = {}
+			chains[date][calendar[i].strike] = calendar[i]
 		}
 	}
 
+	let min = new Date();
+	let max = new Date(0);
+	min.setFullYear(min.getFullYear() + 10);
+
 	let d
+
+
 	for (k in chains) {
-		d = k
-		break
+		d = new Date(k)
+		if (isNaN(d)) {
+			continue
+		}
+
+		if (d < min) {
+			min = d
+		}
+
+		if (d > max) {
+			max = d
+		}
 	}
 
-	d = new Date(d)
 	if (!isNaN(d)) {
 		d = d.toISOString().slice(0, 10)
 	}
 
+	//console.log("min", min)
+	//console.log("max", max)
 
 	return (
 		<div class="d-flex flex-row mt-2 w-100">
 			<fieldset>
 				<legend></legend>
 				<label for="long">
-					<input checked={direction === "long"} type="radio" id="long" name="direction" value="long" required/>
+					<input
+						checked={position}
+						onClick={() => setPosition(true)}
+						type="radio"
+						id="long"
+						name="direction"
+						value="long"
+						required
+					/>
 					Long
 				</label>
 				<label for="short">
-					<input checked={direction === "short"} type="radio" id="short" name="direction" value="short" />
+					<input
+						checked={!position}
+						onClick={() => setPosition(false)}
+						type="radio"
+						id="short"
+						name="direction"
+						value="short"
+					/>
 					Short
 				</label>
 			</fieldset>
@@ -148,11 +180,26 @@ const Dashboard = () => {
 			<fieldset>
 				<legend></legend>
 				<label for="call">
-					<input checked={direction === "call"} type="radio" id="call" name="type" value="call" required/>
+					<input
+						checked={type}
+						onClick={() => setType(true)}
+						type="radio"
+						id="call"
+						name="type"
+						value="call"
+						required
+					/>
 					Call
 				</label>
 				<label for="put">
-					<input checked={direction === "put"} type="radio" id="put" name="type" value="put" />
+					<input
+						checked={!type}
+						onClick={() => setType(false)}
+						type="radio"
+						id="put"
+						name="type"
+						value="put"
+					/>
 					Put
 				</label>
 			</fieldset>
@@ -175,8 +222,8 @@ const Dashboard = () => {
 				id="start"
 				name="trip-start"
 				value={d}
-				min={d}
-				max={d}
+				min={min.toISOString().slice(0, 10)}
+				max={max.toISOString().slice(0, 10)}
 			/>
 		</div>
 	)

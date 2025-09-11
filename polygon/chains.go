@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"log"
 )
 
 func keys[K comparable, V any](m map[K]V) []K {
@@ -54,6 +55,7 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 	time.Time
 	Chain
 }, symbol string, kind options.Type, strike, peak int, start time.Time, dur, width time.Duration, attr options.Sort, dsc bool, limit int) error {
+	log.Println("chains:", symbol, start, dur )
 
 	type peaker struct {
 		option    options.Option
@@ -82,34 +84,42 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 
 	ctx, cancel := context.WithCancelCause(ctx)
 
-	opts := make(chan options.Option, 100)
+	opts := make(chan options.Option)
 
-	go func() {
-		if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(dur), 0, false, 100); err != nil {
-			cancel(fmt.Errorf("failed to fetch options: %w", err))
-		}
-	}()
 
 	tree := btree.NewG(2, compare)
 	var p peaker
 	i := 1
 
-	for p.option = range opts {
-		p.ch = make(chan struct {
-			time.Time
-			aggregates.Aggregate
-		}, 1000)
-		p.aggregate = aggregates.Aggregate{}
-		p.time = time.Time{}
-		tree.ReplaceOrInsert(p)
-		go func(p peaker, i int) {
-			ticker := p.option.Ticker(symbol)
-			if err := Aggregates(c, ctx, p.ch, ticker, width, start, dur, false, false, 1000); err != nil {
-				cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", ticker, err))
-			}
-		}(p, i)
-		i++
+
+	go func() {
+		for p.option = range opts {
+			p.ch = make(chan struct {
+				time.Time
+				aggregates.Aggregate
+			}, 1000)
+			p.aggregate = aggregates.Aggregate{}
+			p.time = time.Time{}
+			tree.ReplaceOrInsert(p)
+			go func(p peaker, i int) {
+				ticker := p.option.Ticker(symbol)
+				if err := Aggregates(c, ctx, p.ch, ticker, width, start, dur, false, false, 1000); err != nil {
+					cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", ticker, err))
+				}
+				close(p.ch)
+			}(p, i)
+			i++
+			log.Println("HERE", i)
+		}
+	}()
+
+	if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(dur), options.ExpirationDate, false, 100); err != nil {
+		cancel(fmt.Errorf("failed to fetch options: %w", err))
 	}
+
+	close(opts)
+
+	log.Println("HERE")
 
 	// since we're out of the "opts" loop, we know opts is closed, which means err was set.
 	if err := context.Cause(ctx); err != nil {
