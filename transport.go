@@ -15,7 +15,7 @@ type result struct {
 }
 
 type job struct {
-	req     *http.Request
+	request *http.Request
 	results chan result
 }
 
@@ -26,7 +26,7 @@ type Transport struct {
 
 func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	j := job{
-		req:     r,
+		request: r,
 		results: make(chan result),
 	}
 
@@ -60,9 +60,9 @@ func NewTransport(ctx context.Context, n int) *Transport {
 			var r result
 			client := &http.Client{}
 			for j := range jobs {
-				r.res, r.err = client.Do(j.req.WithContext(ctx))
+				r.res, r.err = client.Do(j.request.WithContext(ctx))
 
-				path := strings.Split(j.req.URL.String(), "/")
+				path := strings.Split(j.request.URL.String(), "/")
 				if len(path) > 6 {
 					if true {
 						// no-op
@@ -74,7 +74,7 @@ func NewTransport(ctx context.Context, n int) *Transport {
 						}
 					} else if strings.HasPrefix(path[6], "contracts") {
 						name := "cursor"
-						if cursor := j.req.URL.Query()["cursor"]; len(cursor) > 0 {
+						if cursor := j.request.URL.Query()["cursor"]; len(cursor) > 0 {
 							name = cursor[0][0:10]
 						}
 						if file, err := os.Create(name); err != nil {

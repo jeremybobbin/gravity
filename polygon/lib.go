@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/btree"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
-	"log"
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -46,6 +49,48 @@ type Ticker struct {
 	ShareClassFIGI string    `json:"share_class_figi"`
 	Ticker         string    `json:"ticker"`
 	Type           string    `json:"type"`
+}
+
+type Chain map[options.Option]aggregates.Aggregate
+
+type aggregate struct {
+	Close        float64 `json:"c,omitempty"`
+	High         float64 `json:"h,omitempty"`
+	Low          float64 `json:"l,omitempty"`
+	Transactions int64   `json:"n,omitempty"`
+	Open         float64 `json:"o,omitempty"`
+	Timestamp    int64   `json:"t,omitempty"`
+	Volume       float64 `json:"v,omitempty"`
+	VWAP         float64 `json:"vw,omitempty"`
+	OTC          bool    `json:"otc,omitempty"`
+}
+
+type contract struct {
+	AdditionalUnderlyings []underlying `json:"additional_underlyings,omitempty"`
+	CFI                   string       `json:"cfi,omitempty"`
+	Correction            int32        `json:"correction,omitempty"`
+	ExerciseStyle         string       `json:"exercise_style,omitempty"`
+	PrimaryExchange       string       `json:"primary_exchange,omitempty"`
+	SharesPerContract     float64      `json:"shares_per_contract,omitempty"`
+	Ticker                string       `json:"ticker,omitempty"`
+	ContractType          string       `json:"contract_type,omitempty"`
+	StrikePrice           float64      `json:"strike_price,omitempty"`
+	ExpirationString      string       `json:"expiration_date,omitempty"`
+	UnderlyingTicker      string       `json:"underlying_ticker,omitempty"`
+}
+
+type underlying struct {
+	Amount     float64 `json:"amount,omitempty"`
+	Type       string  `json:"type,omitempty"`
+	Underlying string  `json:"underlying,omitempty"`
+}
+
+func (c Chain) MarshalJSON() ([]byte, error) {
+	m := make(map[string]aggregates.Aggregate, len(c))
+	for k, v := range c {
+		m[k.Ticker("")] = v
+	}
+	return json.Marshal(m)
 }
 
 func NewClient(http *http.Client, key string) *Client {
@@ -90,18 +135,6 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 	aggregates.Aggregate
 }, symbol string, w time.Duration, start time.Time, dur time.Duration, adj, dsc bool, limit int) error {
 	// Polygon.io API aggregate
-	type Aggregate struct {
-		Close        float64 `json:"c,omitempty"`
-		High         float64 `json:"h,omitempty"`
-		Low          float64 `json:"l,omitempty"`
-		Transactions int64   `json:"n,omitempty"`
-		Open         float64 `json:"o,omitempty"`
-		Timestamp    int64   `json:"t,omitempty"`
-		Volume       float64 `json:"v,omitempty"`
-		VWAP         float64 `json:"vw,omitempty"`
-		OTC          bool    `json:"otc,omitempty"`
-	}
-
 	values := url.Values{}
 
 	values.Set("apiKey", c.Key)
@@ -133,8 +166,8 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 		start.Add(dur).Format("2006-01-02"),
 		values.Encode())
 
-
-	for i, j := 0, 0; ; i++ {
+	var i, j int
+	for i, j = 0, 0; ; i++ {
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 		if err != nil {
 			return err
@@ -163,7 +196,7 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 			return fmt.Errorf("failed to decode results in response(#%d) from polygon API: %w", i+1, err)
 		}
 
-		var agg Aggregate
+		var agg aggregate
 		var entry struct {
 			time.Time
 			aggregates.Aggregate
@@ -189,6 +222,7 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 					OTC:          agg.OTC,
 				},
 			}
+
 			select {
 			// TODO: deserialize as aggregates.Aggregate:
 			case ch <- entry:
@@ -212,30 +246,6 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
 // optionals:
 func Options(c *Client, ctx context.Context, ch chan options.Option, ticker string, kind options.Type, strike, peak int, start, end time.Time, attr options.Sort, dsc bool, limit int) error {
-	log.Println("options:", ticker, strike, start, end)
-
-	// An underlying or deliverable associated with an option contract.
-	type Underlying struct {
-		Amount     float64 `json:"amount,omitempty"`
-		Type       string  `json:"type,omitempty"`
-		Underlying string  `json:"underlying,omitempty"`
-	}
-
-	// OptionsContract contains detailed information on a specified options contract.
-	type OptionsContract struct {
-		AdditionalUnderlyings []Underlying `json:"additional_underlyings,omitempty"`
-		CFI                   string       `json:"cfi,omitempty"`
-		Correction            int32        `json:"correction,omitempty"`
-		ExerciseStyle         string       `json:"exercise_style,omitempty"`
-		PrimaryExchange       string       `json:"primary_exchange,omitempty"`
-		SharesPerContract     float64      `json:"shares_per_contract,omitempty"`
-		Ticker                string       `json:"ticker,omitempty"`
-		ContractType          string       `json:"contract_type,omitempty"`
-		StrikePrice           float64      `json:"strike_price,omitempty"`
-		ExpirationString      string       `json:"expiration_date,omitempty"`
-		UnderlyingTicker      string       `json:"underlying_ticker,omitempty"`
-	}
-
 	if ticker == "" {
 		return fmt.Errorf("error parsing ticker string in options query: %s", ticker)
 	}
@@ -275,10 +285,10 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 	}
 
 	if end.IsZero() {
-		//values.Set("expiration_date",     start.Format("2006-01-02"))
-		//values.Set("expiration_date.gte", start.Format("2006-01-02"))
+		values.Set("expiration_date", start.Format("2006-01-02"))
+		values.Set("expiration_date.gte", start.Format("2006-01-02"))
 	} else {
-		//values.Set("expiration_date.lte",   end.Format("2006-01-02"))
+		values.Set("expiration_date.lte", end.Format("2006-01-02"))
 	}
 
 	if limit > 0 {
@@ -301,7 +311,7 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 
 		dec := json.NewDecoder(res.Body)
 
-		var r Response[[]OptionsContract]
+		var r Response[[]contract]
 		if err = dec.Decode(&r); err != nil {
 			return fmt.Errorf("failed to decode JSON response(#%d) from polygon API: %w", i+1, err)
 		} else if r.ErrorMessage != "" {
@@ -336,12 +346,6 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 // optionals:
 func Tickers(c *Client, ctx context.Context, ch chan Ticker, attr options.Sort, dsc bool, limit int, prefix string) error {
 	// An underlying or deliverable associated with an option contract.
-	type Underlying struct {
-		Amount     float64 `json:"amount,omitempty"`
-		Type       string  `json:"type,omitempty"`
-		Underlying string  `json:"underlying,omitempty"`
-	}
-
 	values := url.Values{}
 
 	values.Set("apiKey", c.Key)
@@ -412,6 +416,171 @@ func Tickers(c *Client, ctx context.Context, ch chan Ticker, attr options.Sort, 
 			break
 		} else {
 			url = fmt.Sprintf("%s&apiKey=%s", r.NextURL, c.Key) // clown face
+		}
+	}
+
+	return nil
+}
+
+func keys[K comparable, V any](m map[K]V) []K {
+	i := len(m)
+	arr := make([]K, i)
+	for k := range m {
+		i--
+		arr[i] = k
+	}
+	return arr
+}
+
+func (c Chain) String() string {
+	opts := keys(c)
+	sort.Slice(opts, func(a, b int) bool {
+		if opts[a].Expiration != opts[b].Expiration {
+			return opts[a].Expiration.Before(opts[b].Expiration)
+		} else if opts[a].Type != opts[b].Type {
+			return opts[a].Type < opts[b].Type
+		} else if opts[a].Strike != opts[b].Strike {
+			return opts[a].Strike < opts[b].Strike
+		} else {
+			return c[opts[a]].Close < c[opts[b]].Close
+		}
+	})
+
+	var b strings.Builder
+	for i := range opts {
+		if i == 0 || opts[i-1].Expiration != opts[i].Expiration {
+			fmt.Fprintf(&b, "\texpiring %v\n", opts[i].Expiration)
+		}
+		if i == 0 || opts[i-1].Type != opts[i].Type {
+			fmt.Fprintf(&b, "\t\t%v\n", opts[i].Type)
+		}
+		fmt.Fprintf(&b, "\t\t\t%v: %6v\n", opts[i].Strike, c[opts[i]].Close)
+	}
+	return b.String()
+}
+
+func Chains(c *Client, ctx context.Context, chains chan struct {
+	time.Time
+	Chain
+}, symbol string, kind options.Type, strike, peak int, start time.Time, dur, width time.Duration, attr options.Sort, dsc bool, limit int) error {
+
+	type peaker struct {
+		option    options.Option
+		time      time.Time
+		aggregate aggregates.Aggregate
+		ch        chan struct {
+			time.Time
+			aggregates.Aggregate
+		}
+	}
+
+	compare := func(l, m peaker) bool {
+		if t1, t2 := l.time, m.time; t1 != t2 {
+			return t1.Before(t2)
+		}
+
+		// compare over-arching option
+		if l.option.Expiration != m.option.Expiration {
+			return l.option.Expiration.Before(m.option.Expiration)
+		} else if l.option.Type != m.option.Type {
+			return l.option.Type < m.option.Type
+		} else {
+			return l.option.Strike < m.option.Strike
+		}
+	}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+
+	opts := make(chan options.Option)
+
+	tree := btree.NewG(2, compare)
+	i := 1
+
+	go func() {
+		var p peaker
+		for p.option = range opts {
+			p.ch = make(chan struct {
+				time.Time
+				aggregates.Aggregate
+			}, 1000)
+			p.aggregate = aggregates.Aggregate{}
+			p.time = time.Time{}
+			tree.ReplaceOrInsert(p)
+			go func(p peaker, i int) {
+				ticker := p.option.Ticker(symbol)
+				e := time.Unix(0, 0)
+				if err := Aggregates(c, ctx, p.ch, ticker, width, e, time.Now().Sub(e), false, false, 1000); err != nil {
+					cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", ticker, err))
+				}
+				close(p.ch)
+			}(p, i)
+			i++
+		}
+	}()
+
+	if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(dur), options.ExpirationDate, false, 100); err != nil {
+		cancel(fmt.Errorf("failed to fetch options: %w", err))
+	}
+
+	log.Println("FINISHED WITH OPTIONS")
+
+	close(opts)
+
+	// since we're out of the "opts" loop, we know opts is closed, which means err was set.
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+
+	var t time.Time
+	var chain Chain
+
+	var e struct {
+		time.Time
+		aggregates.Aggregate
+	}
+	var ok bool
+
+	for tree.Len() > 0 {
+		p, _ := tree.DeleteMin()
+
+		// send the chain along if either
+		// - all aggregates are now later than what's in the current chain
+		// - there are no other aggregates left
+		if chain != nil && len(chain) > 0 && !t.IsZero() && p.time != t {
+			select {
+			case chains <- struct {
+				time.Time
+				Chain
+			}{
+				t,
+				chain,
+			}:
+				chain = nil
+			case <-ctx.Done():
+				return fmt.Errorf("sending chain: %w", context.Cause(ctx))
+			}
+		}
+
+		if !p.time.IsZero() { // if time is initialized in the peaker struct
+			if chain == nil {
+				t = p.time
+				chain = make(map[options.Option]aggregates.Aggregate)
+			}
+
+			chain[p.option] = p.aggregate
+		}
+
+		select {
+		case e, ok = <-p.ch:
+			{
+				if ok {
+					p.aggregate = e.Aggregate
+					p.time = e.Time
+					tree.ReplaceOrInsert(p)
+				}
+			}
+		case <-ctx.Done():
+			return fmt.Errorf("gathering aggregates: %w", context.Cause(ctx))
 		}
 	}
 

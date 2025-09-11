@@ -5,10 +5,10 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"compress/gzip"
 	"fmt"
 	"io"
 	"log"
@@ -19,6 +19,8 @@ import (
 	"os"
 	filepath "path"
 	"polygon"
+	"polygon/aggregates"
+	"polygon/currency"
 	"polygon/options"
 	"strconv"
 	"strings"
@@ -526,7 +528,11 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			return http.StatusBadRequest, nil, nil
 		}
 
-		ch := make(chan struct{time.Time; polygon.Chain})
+		ch := make(chan struct {
+			time.Time
+			polygon.Chain
+		})
+
 		go func() {
 			err := polygon.Chains(client, ctx, ch, ticker, options.Any, 0, 0, start, end.Sub(start), time.Hour*24, options.StrikePrice, false, 10)
 			if err != nil {
@@ -535,14 +541,26 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			close(ch)
 		}()
 
-		m := make(map[time.Time]polygon.Chain, 0)
+		m := make(map[time.Time]map[currency.USD]aggregates.Aggregate)
+		ts := make(map[options.Option]time.Time)
 		for r := range ch {
-			log.Println("LOOP LOOP LOOP", r)
-			m[r.Time] = r.Chain
+			for opt, agg := range r.Chain {
+				log.Println(r.Time)
+				if _, ok := m[opt.Expiration]; !ok {
+					m[opt.Expiration] = make(map[currency.USD]aggregates.Aggregate)
+				} else if t, ok := ts[opt]; ok && t.Before(r.Time) {
+					log.Println("skipping", opt.Expiration, opt.Strike, "with", r.Time)
+					continue
+				}
+				m[opt.Expiration][opt.Strike] = agg
+				ts[opt] = r.Time
+
+			}
 		}
 
 		buf, err := json.Marshal(m)
 		if err != nil {
+			log.Println("MARSHAL ERROR:", err)
 			return http.StatusInternalServerError, nil, nil
 		}
 
@@ -594,11 +612,11 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 func main() {
 	ctx, _ := context.WithCancelCause(context.Background())
 	client := &http.Client{
-		Timeout: 0,
-		Transport: NewTransport(ctx, 12),
+		Timeout:   0,
+		Transport: NewTransport(ctx, 8),
 	}
 
-	c := polygon.NewClient(client, "zVoFSoWRFIdgkTPhQqozh4npMcyp0WmK")
+	c := polygon.NewClient(client, "D9dcvpW0vw8CG72xsBal42pGTK66lSE9")
 
 	ServeHTTP(ctx, c)
 }
