@@ -67,7 +67,6 @@ func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, att
 			}
 		}
 		values.Set("ticker.lt", string(p2))
-		fmt.Println("gte:", prefix, "le", string(p2))
 	}
 
 	if limit > 0 {
@@ -198,8 +197,6 @@ func ServeHTTP(ctx context.Context, client *polygon.Client) {
 		ServeDirectory = "public"
 	}
 
-	log.Println("SERVEDIR", ServeDirectory)
-
 	config.Certificates[0], err = tls.LoadX509KeyPair("/etc/letsencrypt/live/isreal.estate/fullchain.pem",
 		"/etc/letsencrypt/live/isreal.estate/privkey.pem")
 
@@ -328,7 +325,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		return
 
 	case "tickers":
-		log.Println("tickers!")
 		tickers := make(chan polygon.Ticker)
 		go func() {
 			err := Tickers(client, ctx, tickers, 0, false, 0, "")
@@ -355,7 +351,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 	case "expirations":
 		key := req.URL.Path[len("/expirations/"):]
 		keys := strings.Split(key, "/")
-		log.Println("keys", keys, len(keys))
 		if len(keys) < 2 {
 			return http.StatusBadRequest, nil, nil
 		}
@@ -387,12 +382,12 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		expirations := make(map[time.Time]struct{})
 		for result := range ch {
-			log.Println("EXPIRATION", result.Expiration)
 			expirations[result.Expiration] = struct{}{}
 		}
 
 		buf, err := json.Marshal(expirations)
 		if err != nil {
+			log.Println("error marshalling aggregation:", err)
 			return http.StatusInternalServerError, nil, nil
 		}
 
@@ -431,8 +426,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			polygon.Chain
 		})
 
-		log.Println("CONTRACT", contract)
-
 		go func() {
 			err := polygon.Chains(client, ctx, ch, ticker, contract, 0, 0, day, time.Hour*24, time.Hour*24, options.Strike, false, 10)
 			if err != nil {
@@ -445,22 +438,12 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		for r := range ch {
 			for opt, agg := range r.Chain {
 				m[opt.Strike] = agg
-				/*
-					log.Println("CHAIN RESULT", opt, agg)
-					if _, ok := m[opt.Expiration]; !ok {
-						m[opt.Expiration] = make(map[currency.USD]aggregates.Aggregate)
-					} else if t, ok := ts[opt]; ok && t.Before(r.Time) {
-						continue
-					}
-					m[opt.Expiration][opt.Strike] = agg
-					ts[opt] = r.Time
-				*/
 			}
 		}
 
 		buf, err := json.Marshal(m)
 		if err != nil {
-			log.Println("MARSHAL ERROR:", err)
+			log.Println("error marshalling aggregation:", err)
 			return http.StatusInternalServerError, nil, nil
 		}
 
