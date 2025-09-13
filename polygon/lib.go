@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -505,6 +506,8 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 	tree := btree.NewG(2, compare)
 	i := 1
 
+	lock := &sync.Mutex{}
+
 	N := 512
 	go func() {
 		var p peaker
@@ -515,7 +518,9 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 			}, N)
 			p.aggregate = aggregates.Aggregate{}
 			p.time = time.Time{}
+			lock.Lock()
 			tree.ReplaceOrInsert(p)
+			lock.Unlock()
 			go func(p peaker, i int) {
 				ticker := p.option.Ticker(symbol)
 				e := time.Unix(0, 0)
@@ -550,8 +555,13 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 	}
 	var ok bool
 
-	for tree.Len() > 0 {
+	for {
+		lock.Lock()
+		if tree.Len() <= 0 {
+			break
+		}
 		p, _ := tree.DeleteMin()
+		lock.Unlock()
 
 		// send the chain along if either
 		// - all aggregates are now later than what's in the current chain
@@ -586,7 +596,9 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 				if ok {
 					p.aggregate = e.Aggregate
 					p.time = e.Time
+					lock.Lock()
 					tree.ReplaceOrInsert(p)
+					lock.Unlock()
 				}
 			}
 		case <-ctx.Done():

@@ -110,7 +110,7 @@ const Dashboard = () => {
 	const [type,        setType]        = useState(true)
 	const [fetching,    setFetching]    = useState(false)
 	const [strike,      setStrike]      = useState(0)
-	const [expiration,  setExpiration]  = useState(new Date(0))
+	const [expiration,  setExpiration]  = useState(null)
 
 	const input = useRef(null)
 
@@ -155,7 +155,7 @@ const Dashboard = () => {
 	useEffect(() => {
 		if (chain === null || size(chain) > 0) {
 			setChain({})
-			//setExpiration(new Date())
+			setExpiration(null)
 		}
 
 		if (ticker === "") {
@@ -203,7 +203,7 @@ const Dashboard = () => {
 		}
 	}
 
-	if (expiration.getTime() === 0) {
+	if (expiration === null) {
 		let d = new Date(0), e = new Date(0)
 
 		for (let date in expirations) {

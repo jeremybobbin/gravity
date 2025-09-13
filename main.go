@@ -1,13 +1,9 @@
 package main
 
-// ticker -> contract type -> expiration date -> strike price
-
 import (
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,11 +23,7 @@ import (
 	"time"
 )
 
-// w - you should be able to just say "5*time.Minute" for 5-minute candles, if dsc(descending) true, data is reversed
-// context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
-// optionals:
 func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, attr options.Sort, dsc bool, limit int, prefix string) error {
-	// An underlying or deliverable associated with an option contract.
 	type Underlying struct {
 		Amount     float64 `json:"amount,omitempty"`
 		Type       string  `json:"type,omitempty"`
@@ -73,7 +65,6 @@ func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, att
 		values.Set("limit", strconv.Itoa(limit))
 	}
 
-	// api.polygon.io/v3/reference/options/contracts/?underlying_ticker=SPY&contract_type=call&strike_price=436&expired=true&&apiKey=iYg_vHnH8uqb4SpOetyQDtOYUoVVGTcW
 	url := fmt.Sprintf("https://api.polygon.io/v3/reference/tickers?%s", values.Encode())
 
 	for i, j := 0, 0; ; i++ {
@@ -119,193 +110,6 @@ func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, att
 	}
 
 	return nil
-}
-
-type PrefixReader struct {
-	prefix string
-	line   string
-	r      *bufio.Scanner
-}
-
-func NewPrefixReader(r io.Reader, prefix string) *PrefixReader {
-	return &PrefixReader{
-		r:      bufio.NewScanner(r),
-		prefix: prefix,
-	}
-}
-
-func (r *PrefixReader) Read(buf []byte) (n int, err error) {
-	for len(buf) > 0 {
-		if len(r.line) != 0 {
-			m := copy(buf, r.line)
-			buf = buf[m:]
-			r.line = r.line[m:]
-			n += m
-			continue
-		} else if !r.r.Scan() {
-			err = io.EOF
-			return
-		} else {
-			r.line = r.r.Text() + "\n"
-		}
-
-		if len(r.prefix) == 0 || strings.HasPrefix(r.line, r.prefix) {
-		} else {
-			r.line = ""
-		}
-	}
-
-	err = r.r.Err()
-	return
-}
-
-func Listen(ctx context.Context, ch chan net.Conn, listener net.Listener) {
-	defer close(ch)
-	defer listener.Close()
-
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			log.Println("error accepting connection:", err)
-			continue
-		}
-		select {
-		case ch <- conn:
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-var (
-	ServeDirectory string
-)
-
-func ServeHTTP(ctx context.Context, client *polygon.Client) {
-	var (
-		err      error
-		listener net.Listener
-		conns    chan net.Conn = make(chan net.Conn)
-		config                 = &tls.Config{
-			Certificates: make([]tls.Certificate, 1),
-		}
-	)
-
-	if s := os.Getenv("SERVE_DIR"); s != "" {
-		ServeDirectory = s
-	} else {
-		ServeDirectory = "public"
-	}
-
-	config.Certificates[0], err = tls.LoadX509KeyPair("/etc/letsencrypt/live/isreal.estate/fullchain.pem",
-		"/etc/letsencrypt/live/isreal.estate/privkey.pem")
-
-	if err != nil {
-		log.Println("failed to load certificates:", err)
-	} else if listener, err := tls.Listen("tcp", ":8443", config); err != nil {
-		log.Println("error starting HTTPS listener:", err)
-	} else {
-		go Listen(ctx, conns, listener)
-		log.Printf("listening on %s\n", listener.Addr().String())
-	}
-
-	if listener, err = net.Listen("tcp", ":8080"); err != nil {
-		log.Fatalln("error starting HTTP listener:", err)
-	} else {
-		go Listen(ctx, conns, listener)
-		log.Printf("listening on %s\n", listener.Addr().String())
-	}
-
-	// load balancer - connection times out quicker the more connections there are
-	const (
-		total   = 256
-		timeout = 30 * time.Minute
-	)
-
-	var (
-		tokens    = make(chan struct{})
-		durations = make(chan time.Duration)
-	)
-
-	go func() {
-		n := total
-		for {
-			// timeout*(total/n)
-			// or
-			// (timeout*total) / (timeout*n)
-			d := (time.Duration(n+1) * timeout) / (time.Duration(total + 1))
-			if n > 0 {
-				select {
-				case tokens <- struct{}{}:
-					n--
-				case <-tokens:
-					n++
-				case durations <- d:
-				case <-ctx.Done():
-					return
-				}
-			} else {
-				select {
-				case <-tokens:
-					n++
-				case durations <- d:
-				case <-ctx.Done():
-					return
-				}
-			}
-
-		}
-	}()
-
-	for conn := range conns {
-		select {
-		case <-tokens:
-			// borrow token
-		case <-ctx.Done():
-			return
-		}
-		go func(conn net.Conn) {
-			defer conn.Close()
-
-			t := time.Now().Add(<-durations)
-			conn.SetReadDeadline(t)
-
-			reader := bufio.NewReader(conn)
-
-			if req, err := http.ReadRequest(reader); err != nil {
-				log.Println("error reading request:", err)
-			} else {
-				ctx, cancel := context.WithDeadline(ctx, t)
-				defer cancel()
-
-				res := http.Response{
-					Proto:      "HTTP/1.1",
-					ProtoMajor: 1,
-					ProtoMinor: 1,
-				}
-
-				res.StatusCode, res.Header, res.Body = handle(ctx, req, conn, client)
-				if err != nil {
-					log.Println("error processing request:", err)
-				}
-
-				res.Status = http.StatusText(res.StatusCode)
-
-				log.Printf("%-24s %7s %-24s - %d(%s)\n", conn.RemoteAddr().String(), req.Method, req.URL.Path, res.StatusCode, res.Status)
-				if err = res.Write(conn); err != nil {
-					log.Println("error writing request:", err)
-					return
-				}
-			}
-
-			select {
-			case tokens <- struct{}{}:
-				// return token
-			case <-ctx.Done():
-				return
-			}
-		}(conn)
-	}
 }
 
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
@@ -492,6 +296,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			"Content-Length": []string{strconv.FormatInt(info.Size(), 10)},
 		}
 	}
+
 	return
 }
 
