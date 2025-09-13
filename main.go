@@ -6,12 +6,12 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
-	"log"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -314,9 +314,6 @@ func ServeHTTP(ctx context.Context, client *polygon.Client) {
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK
 
-	if strings.HasPrefix(req.URL.Path, "/contracts/") {
-	}
-
 	var path string
 	if p := strings.Split(req.URL.Path, "/"); len(p) > 1 {
 		path = p[1]
@@ -355,14 +352,13 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}()
 
 		return
-	case "contracts":
-		key := req.URL.Path[len("/contracts/"):]
+	case "expirations":
+		key := req.URL.Path[len("/expirations/"):]
 		keys := strings.Split(key, "/")
 		log.Println("keys", keys, len(keys))
 		if len(keys) < 2 {
 			return http.StatusBadRequest, nil, nil
 		}
-
 
 		var contract options.Type
 
@@ -389,13 +385,13 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			close(ch)
 		}()
 
-		opts := make([]options.Option, 0)
+		expirations := make(map[time.Time]struct{})
 		for result := range ch {
-			log.Println(result)
-			opts = append(opts, result)
+			log.Println("EXPIRATION", result.Expiration)
+			expirations[result.Expiration] = struct{}{}
 		}
 
-		buf, err := json.Marshal(opts)
+		buf, err := json.Marshal(expirations)
 		if err != nil {
 			return http.StatusInternalServerError, nil, nil
 		}
@@ -408,7 +404,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 	case "chains":
 		key := req.URL.Path[len("/chains/"):]
 		keys := strings.Split(key, "/")
-		if len(keys) < 4 {
+		if len(keys) < 3 {
 			return http.StatusBadRequest, nil, nil
 		}
 
@@ -424,13 +420,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}
 
 		ticker := keys[1]
-		start, err := time.Parse("2006-01-02", keys[2])
-		if err != nil {
-			log.Println("parsing date", err)
-			return http.StatusBadRequest, nil, nil
-		}
-
-		end, err := time.Parse("2006-01-02", keys[3])
+		day, err := time.Parse("2006-01-02", keys[2])
 		if err != nil {
 			log.Println("parsing date", err)
 			return http.StatusBadRequest, nil, nil
@@ -444,24 +434,27 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		log.Println("CONTRACT", contract)
 
 		go func() {
-			err := polygon.Chains(client, ctx, ch, ticker, contract, 0, 0, start, end.Sub(start), time.Hour*24, options.Strike, false, 10)
+			err := polygon.Chains(client, ctx, ch, ticker, contract, 0, 0, day, time.Hour*24, time.Hour*24, options.Strike, false, 10)
 			if err != nil {
 				log.Println("fetch tickers error:", err)
 			}
 			close(ch)
 		}()
 
-		m := make(map[time.Time]map[currency.USD]aggregates.Aggregate)
-		ts := make(map[options.Option]time.Time)
+		m := make(map[currency.USD]aggregates.Aggregate)
 		for r := range ch {
 			for opt, agg := range r.Chain {
-				if _, ok := m[opt.Expiration]; !ok {
-					m[opt.Expiration] = make(map[currency.USD]aggregates.Aggregate)
-				} else if t, ok := ts[opt]; ok && t.Before(r.Time) {
-					continue
-				}
-				m[opt.Expiration][opt.Strike] = agg
-				ts[opt] = r.Time
+				m[opt.Strike] = agg
+				/*
+					log.Println("CHAIN RESULT", opt, agg)
+					if _, ok := m[opt.Expiration]; !ok {
+						m[opt.Expiration] = make(map[currency.USD]aggregates.Aggregate)
+					} else if t, ok := ts[opt]; ok && t.Before(r.Time) {
+						continue
+					}
+					m[opt.Expiration][opt.Strike] = agg
+					ts[opt] = r.Time
+				*/
 			}
 		}
 
@@ -473,7 +466,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		r = io.NopCloser(bytes.NewReader(buf))
 		header = http.Header{
-			"Content-Type":   []string{mime.TypeByExtension(filepath.Ext(path))},
+			"Content-Type": []string{"application/json"},
 		}
 		return
 	default:

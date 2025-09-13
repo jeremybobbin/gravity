@@ -5,12 +5,12 @@ import (
 )
 
 type Aggregate struct {
-	Open         currency.USD `json:"o",omitempty`
-	Close        currency.USD `json:"c",omitempty`
-	High         currency.USD `json:"h",omitempty`
-	Low          currency.USD `json:"l",omitempty`
-	Transactions uint64       `json:"t",omitempty`
-	Volume       uint64       `json:"v",omitempty`
-	VWAP         currency.USD `json:"vw",omitempty`
-	OTC          bool         `json:"otc",omitempty`
+	Open         currency.USD `json:"o"`
+	Close        currency.USD `json:"c"`
+	High         currency.USD `json:"h"`
+	Low          currency.USD `json:"l"`
+	Transactions uint64       `json:"t"`
+	Volume       uint64       `json:"v"`
+	VWAP         currency.USD `json:"vw"`
+	OTC          bool         `json:"otc"`
 }

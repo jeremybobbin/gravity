@@ -2,6 +2,7 @@ package polygon
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
-	"compress/gzip"
 	"sort"
 	"strconv"
 	"strings"
@@ -349,7 +349,6 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 
 	return nil
 }
-
 
 // w - you should be able to just say "5*time.Minute" for 5-minute candles, if dsc(descending) true, data is reversed
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit

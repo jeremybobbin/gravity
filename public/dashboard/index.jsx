@@ -10,7 +10,6 @@ export function size(object) {
 }
 
 function json(r) {
-	console.log(r)
 	const { statusText } = r
 	switch (r.status) {
 	case 200:
@@ -45,24 +44,79 @@ function Tickers({items, rref, ...rest}) {
 	)
 }
 
+function Table({chain, expiration, setStrike}) {
+
+	const rows = expiration ? new Array(size(chain)) : []
+
+	let i = 0
+	const onClick = ((strike, e) => {
+		if (e) {
+			e.preventDefault()
+		}
+		setStrike(strike)
+	})
+
+	for (let strike in chain) {
+		const aggregate = chain[strike]
+		rows[i++] = (
+			<tr onClick={(e) => (e.preventDefault(), setStrike(strike))} key={strike}>
+				<td><a href="#"> ${(strike/100.).toFixed(2)}      </a></td>
+				<td><a href="#"> ${(aggregate.o/100.).toFixed(2)} </a></td>
+				<td><a href="#"> ${(aggregate.c/100.).toFixed(2)} </a></td>
+				<td><a href="#"> ${(aggregate.h/100.).toFixed(2)} </a></td>
+				<td><a href="#"> ${(aggregate.l/100.).toFixed(2)} </a></td>
+				<td><a href="#"> {aggregate.t}                    </a></td>
+				<td><a href="#"> {aggregate.v}                    </a></td>
+				<td><a href="#"> {aggregate.vw}                   </a></td>
+				<td><a href="#"> {aggregate.otc ? "yes" : "no"}   </a></td>
+			</tr>
+		)
+	}
+
+
+	if (rows.length <= 0) {
+		return null
+	} else {
+		return (
+			<table className="text-end">
+				<thead>
+					<tr>
+						<th>Strike</th>
+						<th>Open</th>
+						<th>Close</th>
+						<th>High</th>
+						<th>Low</th>
+						<th>Transactions</th>
+						<th>Volume</th>
+						<th>VW</th>
+						<th>OTC</th>
+					</tr>
+				</thead>
+				<tbody>
+					{rows}
+				</tbody>
+			</table>
+		)
+	}
+}
+
 const Dashboard = () => {
-	const [ticker,     setTicker]      = useState("")
-	const [tickers,    setTickers]     = useState([])
-	const [calendar,   setCalendar]    = useState([])
-	const [chain,      setChain]       = useState({})
-	const [chains,     setChains]      = useState({})
-	const [position,   setPosition]    = useState(true)
-	const [type,       setType]        = useState(true)
-	const [fetching,   setFetching]    = useState(false)
-	const [strike,     setStrike]      = useState(0)
-	const [expiration, setExpiration]  = useState(new Date(0))
+	const [ticker,      setTicker]      = useState("")
+	const [tickers,     setTickers]     = useState([])
+	const [calendar,    setCalendar]    = useState([])
+	const [expirations, setExpirations] = useState({})
+	const [chain,       setChain]       = useState({})
+	const [position,    setPosition]    = useState(true)
+	const [type,        setType]        = useState(true)
+	const [fetching,    setFetching]    = useState(false)
+	const [strike,      setStrike]      = useState(0)
+	const [expiration,  setExpiration]  = useState(new Date(0))
 
 	const input = useRef(null)
 
 	const fmt = (date) => (date ? date.toISOString().slice(0, 10) : "")
 
 	useEffect(() => {
-		console.log(1)
 		const request = new XMLHttpRequest();
 		request.open("POST", "/tickers", true);
 
@@ -99,9 +153,8 @@ const Dashboard = () => {
 	}, [])
 
 	useEffect(() => {
-		console.log(2)
-		if (chains === null || size(chains) > 0) {
-			setChains({})
+		if (chain === null || size(chain) > 0) {
+			setChain({})
 			//setExpiration(new Date())
 		}
 
@@ -109,23 +162,10 @@ const Dashboard = () => {
 			// no-op
 		} else if (tickers.includes(ticker)) {
 			input.current.setCustomValidity("")
-			fetch(`/contracts/${type ? "call" : "put" }/${ticker}`)
+			fetch(`/expirations/${type ? "call" : "put" }/${ticker}`)
 				.then(json)
-				.then((calendar) => {
-					console.log("cal", calendar)
-					const obj = {}
-					for (let i = 0; calendar && i < calendar.length; i++){
-						const date = new Date(Date.parse(calendar[i].expiration))
-						if (fmt(date) in obj) {
-							obj[fmt(date)][calendar[i].strike] = calendar[i]
-						} else {
-							obj[fmt(date)] = {}
-							obj[fmt(date)][calendar[i].strike] = calendar[i]
-						}
-					}
-					setChain(obj)
-				})
-				.catch((e) => console.log("error setting fetching", e))
+				.then(setExpirations)
+				.catch((e) => console.log("error fetching expirations", e))
 		} else if (input.current) {
 			input.current.setCustomValidity("ticker does not exist")
 		} else {
@@ -134,10 +174,7 @@ const Dashboard = () => {
 	}, [type, ticker])
 
 	useEffect(() => {
-		console.log(3)
-		console.log("cal, type")
-		if (chain === null || size(chain) <= 0) {
-			console.log("chain", chain)
+		if (expirations === null || size(expirations) <= 0) {
 			return
 		}
 
@@ -145,18 +182,18 @@ const Dashboard = () => {
 		date.setDate(date.getDate() + 14);
 
 		setFetching(true)
-		fetch(`/chains/${type ? "call" : "put" }/${ticker}/${fmt(new Date())}/${fmt(date)}`)
+		fetch(`/chains/${type ? "call" : "put" }/${ticker}/${fmt(expiration)}`)
 			.then(json)
-			.then((r) => (console.log("SETTING CHAINS:", r), setChains(r)))
-			.catch((e) => console.log("ERROR fetching", e))
+			.then(setChain)
+			.catch((e) => console.log("error fetching chains:", e))
 			.finally(() => setFetching(false))
-	}, [type, ticker])
+	}, [type, expiration])
 
 	let min = new Date();
 	min.setFullYear(min.getFullYear() + 10);
 	let max = new Date(0);
 
-	for (let k in chains) {
+	for (let k in expirations) {
 		const d = new Date(k)
 		if (d < min) {
 			min = d
@@ -169,79 +206,17 @@ const Dashboard = () => {
 	if (expiration.getTime() === 0) {
 		let d = new Date(0), e = new Date(0)
 
-		console.log("EXP 0")
-		console.log("CHAIN", chain)
-		for (let date in chain) {
+		for (let date in expirations) {
 			e = new Date(date)
-			console.log("PRECHECK E", e)
 			if (isNaN(e) || d.getTime() > e.getTime()) {
 				continue
 			}
-			console.log("SETTING E", e)
 			d = e
 		}
-		console.log("D", d, "D.GETSECONDS", d.getTime())
+
 		if (d && d.getTime() > 0) {
-			console.log("SETTING EXPIRATION", d)
 			setExpiration(d)
 		}
-	}
-
-	const rows = expiration ? new Array(size(chain[fmt(expiration)])) : []
-	console.log("PUSH",  expiration, chain[fmt(expiration)])
-
-	let i = 0
-	for (let strike in chain[fmt(expiration)]) {
-		console.log("UH", chains)
-		rows[i++] = (
-			<tr key={strike}>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						${(strike/100.).toFixed(2)}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						${(chain[fmt(expiration)][strike].o/100.).toFixed(2)}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						${(chain[fmt(expiration)][strike].c/100.).toFixed(2)}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						${(chain[fmt(expiration)][strike].h/100.).toFixed(2)}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						${(chain[fmt(expiration)][strike].l/100.).toFixed(2)}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						{chain[fmt(expiration)][strike].t}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						{chain[fmt(expiration)][strike].v}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						{chain[fmt(expiration)][strike].vw}
-					</a>
-				</td>
-				<td>
-					<a href="#" onClick={(e) => { e.preventDefault(); setStrike(strike)}} >
-						{chain[fmt(expiration)][strike].otc ? "yes" : "no"}
-					</a>
-				</td>
-			</tr>
-		)
 	}
 
 	return (
@@ -353,29 +328,10 @@ const Dashboard = () => {
 				</form>
 			</div>
 
-			{rows.length <= 0 ? null : (
-				<table className="text-end">
-					<thead>
-						<tr>
-							<th>Strike</th>
-							<th>Open</th>
-							<th>Close</th>
-							<th>High</th>
-							<th>Low</th>
-							<th>Transactions</th>
-							<th>Volume</th>
-							<th>VW</th>
-							<th>OTC</th>
-						</tr>
-					</thead>
-					<tbody>
-						{rows}
-					</tbody>
-				</table>
-			)}
+			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
 
-			{strike === 0 ? null : (
-				<em>{type ? "call" : "put"} {ticker} at ${(strike/100.).toFixed(2)} for {(chains[fmt(expiration)][strike].h/100.).toFixed(2)}</em>
+			{strike === 0  || !(strike in chain) ? null : (
+				<em>{type ? "call" : "put"} {ticker} at ${(strike/100.).toFixed(2)} for {(chain[strike].h/100.).toFixed(2)}</em>
 			)}
 		</React.Fragment>
 	)
