@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"compress/gzip"
+	//"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,7 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
+	//"net/url"
 	"os"
 	filepath "path"
 	"polygon"
@@ -23,6 +23,7 @@ import (
 	"time"
 )
 
+/*
 func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, attr options.Sort, dsc bool, limit int, prefix string) error {
 	type Underlying struct {
 		Amount     float64 `json:"amount,omitempty"`
@@ -111,6 +112,7 @@ func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, att
 
 	return nil
 }
+*/
 
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK
@@ -131,7 +133,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 	case "tickers":
 		tickers := make(chan polygon.Ticker)
 		go func() {
-			err := Tickers(client, ctx, tickers, 0, false, 0, "")
+			err := polygon.Tickers(client, ctx, tickers, 0, false, 0, "")
 			if err != nil {
 				log.Println("Tickers error:", err)
 			}
@@ -144,7 +146,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		go func() {
 			for t := range tickers {
 				if len(t.Ticker) >= 2 && t.Ticker[1] == ':' {
-					log.Println("continuing")
 					continue
 				}
 				fmt.Fprintf(w, "%s\n", t.Ticker)
@@ -179,7 +180,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			t := time.Now()
 			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*7), t.Add(time.Hour*24*14), options.Expiration, false, 10)
 			if err != nil {
-				log.Println("fetch tickers error:", err)
+				log.Println("fetch options error:", err)
 			}
 			close(ch)
 		}()
@@ -233,7 +234,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		go func() {
 			err := polygon.Chains(client, ctx, ch, ticker, contract, 0, 0, day, time.Hour*24, time.Hour*24, options.Strike, false, 10)
 			if err != nil {
-				log.Println("fetch tickers error:", err)
+				log.Println("fetch chains error:", err)
 			}
 			close(ch)
 		}()

@@ -9,6 +9,11 @@ export function size(object) {
 	return n
 }
 
+function fmt(date) {
+	return (date ? date.toISOString().slice(0, 10) : "")
+}
+
+
 function json(r) {
 	const { statusText } = r
 	switch (r.status) {
@@ -22,30 +27,50 @@ function json(r) {
 	}
 }
 
-function Tickers({items, rref, ...rest}) {
-	const list = new Array(items.length)
+function range(object) {
+	const dates = [
+		new Date(),
+		new Date(0)
+	];
 
-	for (let i = 0; i < items.length; i++) {
-		list[i] = ((
+	dates[0].setFullYear(dates[0].getFullYear() + 10);
+
+	for (key in object) {
+		const date = new Date(key)
+
+		if (date.getTime() < dates[0].getTime()) {
+			dates[0] = date
+		}
+
+		if (date.getTime() > dates[1].getTime()) {
+			dates[1] = date
+		}
+	}
+
+	return dates
+}
+
+function List({items, ...rest}) {
+	const list = new Array(size(items))
+
+	let i = 0
+	for (item in items) {
+		list[i++] = ((
 			<option
-				key={i}
-				value={items[i]}
-			>{items[i]}</option>
+				key={item}
+				value={item}
+			>{item}</option>
 		))
 	}
 
 	return (
-		<label htmlFor="search-input">
-			<input ref={rref} {...rest} type="text" list="TODO"/>
-			<datalist id="TODO">
-				{list}
-			</datalist>
-		</label>
+		<datalist {...rest}>
+			{list}
+		</datalist>
 	)
 }
 
 function Table({chain, expiration, setStrike}) {
-
 	const rows = expiration ? new Array(size(chain)) : []
 
 	let i = 0
@@ -102,7 +127,7 @@ function Table({chain, expiration, setStrike}) {
 
 const Dashboard = () => {
 	const [ticker,      setTicker]      = useState("")
-	const [tickers,     setTickers]     = useState([])
+	const [tickers,     setTickers]     = useState({})
 	const [calendar,    setCalendar]    = useState([])
 	const [expirations, setExpirations] = useState({})
 	const [chain,       setChain]       = useState({})
@@ -112,24 +137,34 @@ const Dashboard = () => {
 	const [strike,      setStrike]      = useState(0)
 	const [expiration,  setExpiration]  = useState(null)
 
-	const input = useRef(null)
+	const ref = useRef(null)
+	const requests = {
+		expirations: useRef(null),
+		chains: useRef(null),
+	}
 
-	const fmt = (date) => (date ? date.toISOString().slice(0, 10) : "")
+	let min, max
+	if (size(expirations) !== 0) {
+		[min, max] = range(expirations)
+	}
+
+	if (expiration === null && !isNaN(min)) {
+		setExpiration(min)
+	}
 
 	useEffect(() => {
-		const request = new XMLHttpRequest();
-		request.open("POST", "/tickers", true);
-
+		const r = new XMLHttpRequest();
+		r.open("GET", "/tickers", true);
 		let i = 0
 
-		request.onreadystatechange = function(e) {
-			switch (request.readyState) {
+		r.onreadystatechange = function(e) {
+			switch (r.readyState) {
 			case 3: break;
 			default:
 				return
 			}
 
-			const text = request.responseText.slice(i)
+			const text = r.responseText.slice(i)
 			if (text.length <= 0) {
 				return
 			}
@@ -146,30 +181,59 @@ const Dashboard = () => {
 				lines = lines.slice(0, lines.length-1)
 			}
 
-			setTickers(tickers => tickers.concat(lines))
+			setTickers(t => lines.reduce((acc, e) => (acc[e] = null, acc), t))
 		};
 
-		request.send();
+		r.send();
 	}, [])
 
 	useEffect(() => {
-		if (chain === null || size(chain) > 0) {
-			setChain({})
-			setExpiration(null)
-		}
+		setChain({})
+		setExpiration(null)
 
 		if (ticker === "") {
 			// no-op
-		} else if (tickers.includes(ticker)) {
-			input.current.setCustomValidity("")
-			fetch(`/expirations/${type ? "call" : "put" }/${ticker}`)
-				.then(json)
-				.then(setExpirations)
-				.catch((e) => console.log("error fetching expirations", e))
-		} else if (input.current) {
-			input.current.setCustomValidity("ticker does not exist")
 		} else {
-			console.log("no handle on input")
+			ref.current.setCustomValidity("")
+
+			const r = requests.expirations
+			if (r.current) {
+				r.current.abort()
+			}
+
+			r.current = new XMLHttpRequest();
+
+			r.current.open("GET", `/expirations/${type ? "call" : "put" }/${ticker}`, true);
+			r.current.onreadystatechange = function(e) {
+				switch (r.current.readyState) {
+				case 4: break;
+				default: return
+				}
+
+				if (r.current.responseText.length <= 0) {
+					return
+				}
+
+				try {
+					if (r.current.status < 200 || r.current.status >= 300) {
+						throw r.current.status
+					}
+					setExpirations(JSON.parse(r.current.responseText))
+				} catch (e) {
+					if (ref.current) {
+						ref.current.setCustomValidity(e)
+					} else {
+						console.log("no handle on input")
+					}
+					console.log("error fetching expirations:", e, " - text:", r.current.responseText)
+				} finally {
+					r.current = null
+					setFetching(false)
+				}
+			};
+
+			setFetching(true)
+			r.current.send();
 		}
 	}, [type, ticker])
 
@@ -181,59 +245,68 @@ const Dashboard = () => {
 		let date = new Date();
 		date.setDate(date.getDate() + 14);
 
-		setFetching(true)
-		fetch(`/chains/${type ? "call" : "put" }/${ticker}/${fmt(expiration)}`)
-			.then(json)
-			.then(setChain)
-			.catch((e) => console.log("error fetching chains:", e))
-			.finally(() => setFetching(false))
-	}, [type, expiration])
 
-	let min = new Date();
-	min.setFullYear(min.getFullYear() + 10);
-	let max = new Date(0);
-
-	for (let k in expirations) {
-		const d = new Date(k)
-		if (d < min) {
-			min = d
+		const r = requests.chains
+		if (r.current) {
+			r.current.abort()
+			setFetching(false)
 		}
-		if (d > max) {
-			max = d
-		}
-	}
 
-	if (expiration === null) {
-		let d = new Date(0), e = new Date(0)
+		r.current = new XMLHttpRequest();
 
-		for (let date in expirations) {
-			e = new Date(date)
-			if (isNaN(e) || d.getTime() > e.getTime()) {
-				continue
+		r.current.open("GET", `/chains/${type ? "call" : "put" }/${ticker}/${fmt(expiration)}`, true);
+
+		r.current.onreadystatechange = function(e) {
+			switch (r.current.readyState) {
+			case 4: break;
+			default: return
 			}
-			d = e
-		}
 
-		if (d && d.getTime() > 0) {
-			setExpiration(d)
-		}
-	}
+			if (r.current.responseText.length <= 0) {
+				return
+			}
+
+			try {
+				setChain(JSON.parse(r.current.responseText))
+			} catch (e) {
+				console.log("error fetching expirations:", e, " - text:", r.current.responseText)
+			} finally {
+				setFetching(false)
+				r.current = null
+			}
+		};
+
+		r.current.send();
+		setFetching(true)
+	}, [type, expiration])
 
 	return (
 		<React.Fragment>
 			<div className="input-group" >
 				<form onSubmit={e => e.preventDefault()} >
-					<Tickers
-						name="ticker"
-						items={tickers}
-						value={ticker}
-						rref={input}
-						className="form-control mb-3"
-						onChange={(e) => {
-							const v = e.target.value.toUpperCase().replace(/[^A-Z:]/g, '');
-							setTicker(v)
-						}}
-					/>
+					<label htmlFor="search-input">
+						<input
+							className="form-control mb-3"
+							value={ticker}
+							ref={ref}
+							name="ticker"
+							type="text"
+							list="TODO"
+							onChange={(e) => {
+								e.preventDefault()
+								const v = e.target.value.toUpperCase()
+									.replace(/^[^A-Z]+/g, '')
+									.replace(/^[^A-Z:0-9\.]/g, '');
+
+								ref.current.value = v
+								setTicker(v)
+							}}
+						/>
+						<List
+							id="TODO"
+							items={tickers}
+						/>
+					</label>
 
 					<fieldset>
 						<div className="form-check">
