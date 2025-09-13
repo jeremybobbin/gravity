@@ -6,12 +6,12 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"log"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -26,131 +26,6 @@ import (
 	"strings"
 	"time"
 )
-
-func Options(c *polygon.Client, ctx context.Context, ch chan options.Option, ticker string, kind options.Type, strike, peak int, start, end time.Time, attr options.Sort, dsc bool, limit int) error {
-
-	// An underlying or deliverable associated with an option contract.
-	type Underlying struct {
-		Amount float64 `json:"amount,omitempty"`
-		Type   string  `json:"type,omitempty"`
-		Name   string  `json:"underlying,omitempty"`
-	}
-
-	// OptionsContract contains detailed information on a specified options contract.
-	type OptionsContract struct {
-		AdditionalUnderlyings []Underlying `json:"additional_underlyings,omitempty"`
-		CFI                   string       `json:"cfi,omitempty"`
-		Correction            int32        `json:"correction,omitempty"`
-		ExerciseStyle         string       `json:"exercise_style,omitempty"`
-		PrimaryExchange       string       `json:"primary_exchange,omitempty"`
-		SharesPerContract     float64      `json:"shares_per_contract,omitempty"`
-		Ticker                string       `json:"ticker,omitempty"`
-		ContractType          string       `json:"contract_type,omitempty"`
-		StrikePrice           float64      `json:"strike_price,omitempty"`
-		ExpirationString      string       `json:"expiration_date,omitempty"`
-		UnderlyingTicker      string       `json:"underlying_ticker,omitempty"`
-	}
-
-	if ticker == "" {
-		return fmt.Errorf("error parsing ticker string in options query: %s", ticker)
-	}
-
-	values := url.Values{}
-
-	values.Set("apiKey", c.Key)
-	values.Set("underlying_ticker", ticker)
-	//values.Set("expired", "true")
-
-	if attr != options.None {
-		values.Set("sort", attr.String())
-	}
-
-	if dsc {
-		values.Set("order", "dsc")
-	} else {
-		values.Set("order", "asc")
-	}
-
-	if kind != options.Any {
-		values.Set("contract_type", kind.String())
-	}
-
-	// strike price
-	if peak != 0 {
-		values.Set("strike_price.gte", strconv.Itoa(strike))
-		values.Set("strike_price.lte", strconv.Itoa(peak))
-	} else if strike != 0 {
-		values.Set("strike_price", strconv.Itoa(strike))
-	}
-
-	// expiration
-	if start.IsZero() {
-	} else {
-		values.Set("expiration_date.gte", start.Format("2006-01-02"))
-	}
-
-	if end.IsZero() {
-		values.Set("expiration_date", start.Format("2006-01-02"))
-		values.Set("expiration_date.gte", start.Format("2006-01-02"))
-	} else {
-		values.Set("expiration_date.lte", end.Format("2006-01-02"))
-	}
-
-	if limit > 0 {
-		values.Set("limit", strconv.Itoa(limit))
-	}
-
-	// api.polygon.io/v3/reference/options/contracts/?underlying_ticker=SPY&contract_type=call&strike_price=436&expired=true&&apiKey=iYg_vHnH8uqb4SpOetyQDtOYUoVVGTcW
-	url := fmt.Sprintf("https://api.polygon.io/v3/reference/options/contracts?%s", values.Encode())
-
-	for i, j := 0, 0; ; i++ {
-		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-		if err != nil {
-			return err
-		}
-
-		req.Header.Set("Accept-Encoding", "gzip")
-
-		res, err := c.Http.Do(req)
-		if err != nil {
-			return fmt.Errorf("failed to make request(#%d) to polygon API: %w", i+1, err)
-		}
-
-		gunzip, err := gzip.NewReader(res.Body)
-		if err != nil {
-			return fmt.Errorf("failed to decompress response(#%d) from polygon API: %w", i+1, err)
-		}
-		dec := json.NewDecoder(gunzip)
-
-		var r polygon.Response[[]OptionsContract]
-		if err = dec.Decode(&r); err != nil {
-			return fmt.Errorf("failed to decode JSON response(#%d) from polygon API: %w", i+1, err)
-		} else if r.ErrorMessage != "" {
-			return fmt.Errorf("error from polygon API(#%d): %s", i+1, r.ErrorMessage)
-		}
-
-		for _, contract := range r.Results {
-			_, opt, err := options.FromString(contract.Ticker)
-			if err != nil {
-				return fmt.Errorf("failed to parse ticker from polygon API request #%d: %w", i+1, err)
-			}
-			select {
-			case ch <- opt:
-				j++
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-
-		if r.NextURL == "" {
-			break
-		} else {
-			url = fmt.Sprintf("%s&apiKey=%s", r.NextURL, c.Key) // clown face
-		}
-	}
-
-	return nil
-}
 
 // w - you should be able to just say "5*time.Minute" for 5-minute candles, if dsc(descending) true, data is reversed
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
@@ -481,14 +356,33 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		return
 	case "contracts":
-		ticker := req.URL.Path[len("/contracts/"):]
-		if len(ticker) < 0 {
+		key := req.URL.Path[len("/contracts/"):]
+		keys := strings.Split(key, "/")
+		log.Println("keys", keys, len(keys))
+		if len(keys) < 2 {
 			return http.StatusBadRequest, nil, nil
 		}
 
+
+		var contract options.Type
+
+		switch keys[0] {
+		case "put":
+			contract = options.Put
+		case "call":
+			contract = options.Call
+		case "any":
+			contract = options.Any
+		default:
+			return http.StatusBadRequest, nil, nil
+		}
+
+		ticker := keys[1]
+
 		ch := make(chan options.Option)
 		go func() {
-			err := Options(client, ctx, ch, ticker, options.Any, 0, 0, time.Time{}, time.Now().Add(time.Hour*24*14), options.ExpirationDate, false, 10)
+			t := time.Now()
+			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*7), t.Add(time.Hour*24*14), options.Expiration, false, 10)
 			if err != nil {
 				log.Println("fetch tickers error:", err)
 			}
@@ -507,22 +401,36 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}
 
 		r = io.NopCloser(bytes.NewReader(buf))
+		header = http.Header{
+			"Content-Type": []string{"application/json"},
+		}
 		return
 	case "chains":
 		key := req.URL.Path[len("/chains/"):]
 		keys := strings.Split(key, "/")
-		if len(keys) < 3 {
+		if len(keys) < 4 {
 			return http.StatusBadRequest, nil, nil
 		}
 
-		ticker := keys[0]
-		start, err := time.Parse("2006-01-02", keys[1])
+		var contract options.Type
+
+		switch keys[0] {
+		case "put":
+			contract = options.Put
+		case "call":
+			contract = options.Call
+		default:
+			return http.StatusBadRequest, nil, nil
+		}
+
+		ticker := keys[1]
+		start, err := time.Parse("2006-01-02", keys[2])
 		if err != nil {
 			log.Println("parsing date", err)
 			return http.StatusBadRequest, nil, nil
 		}
 
-		end, err := time.Parse("2006-01-02", keys[2])
+		end, err := time.Parse("2006-01-02", keys[3])
 		if err != nil {
 			log.Println("parsing date", err)
 			return http.StatusBadRequest, nil, nil
@@ -533,8 +441,10 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			polygon.Chain
 		})
 
+		log.Println("CONTRACT", contract)
+
 		go func() {
-			err := polygon.Chains(client, ctx, ch, ticker, options.Any, 0, 0, start, end.Sub(start), time.Hour*24, options.StrikePrice, false, 10)
+			err := polygon.Chains(client, ctx, ch, ticker, contract, 0, 0, start, end.Sub(start), time.Hour*24, options.Strike, false, 10)
 			if err != nil {
 				log.Println("fetch tickers error:", err)
 			}
@@ -545,16 +455,13 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		ts := make(map[options.Option]time.Time)
 		for r := range ch {
 			for opt, agg := range r.Chain {
-				log.Println(r.Time)
 				if _, ok := m[opt.Expiration]; !ok {
 					m[opt.Expiration] = make(map[currency.USD]aggregates.Aggregate)
 				} else if t, ok := ts[opt]; ok && t.Before(r.Time) {
-					log.Println("skipping", opt.Expiration, opt.Strike, "with", r.Time)
 					continue
 				}
 				m[opt.Expiration][opt.Strike] = agg
 				ts[opt] = r.Time
-
 			}
 		}
 
@@ -565,6 +472,9 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}
 
 		r = io.NopCloser(bytes.NewReader(buf))
+		header = http.Header{
+			"Content-Type":   []string{mime.TypeByExtension(filepath.Ext(path))},
+		}
 		return
 	default:
 		if req.Method != "GET" {
@@ -613,7 +523,7 @@ func main() {
 	ctx, _ := context.WithCancelCause(context.Background())
 	client := &http.Client{
 		Timeout:   0,
-		Transport: NewTransport(ctx, 8),
+		Transport: NewTransport(ctx, 16),
 	}
 
 	c := polygon.NewClient(client, "D9dcvpW0vw8CG72xsBal42pGTK66lSE9")

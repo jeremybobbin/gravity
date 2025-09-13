@@ -12,18 +12,18 @@ type Sort int
 
 const (
 	None Sort = iota
-	UnderlyingTicker
-	ExpirationDate
-	StrikePrice
+	Ticker
+	Expiration
+	Strike
 )
 
 func (s Sort) String() string {
 	switch s {
-	case UnderlyingTicker:
+	case Ticker:
 		return "underlying_ticker"
-	case ExpirationDate:
+	case Expiration:
 		return "expiration_date"
-	case StrikePrice:
+	case Strike:
 		return "strike_price"
 	default:
 		return ""
@@ -42,11 +42,11 @@ const (
 func (t Type) String() string {
 	switch t {
 	case Put:
-		return "Put"
+		return "put"
 	case Call:
-		return "Call"
+		return "call"
 	case Other:
-		return "Other"
+		return "other"
 	default:
 		return ""
 	}

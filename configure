@@ -5,7 +5,7 @@ PORT=443
 ESCFLAGS=
 ESLFLAGS=
 
-react=react
+react=preact
 environment=development
 
 for arg; do
@@ -19,6 +19,8 @@ for arg; do
 	ESLFLAGS=*) ESLFLAGS="${arg##*=}";;
 	--production) environment=production;;
 	--development) environment=development;;
+	--react)  react=react ;;
+	--preact) react=preact;;
 	*) echo "unrecognized option: $arg" 1>&2; exit 1
 	esac
 done
@@ -115,9 +117,15 @@ else
 fi
 
 
-ESLFLAGS="$ESLFLAGS --alias:react=preact/compat"
-ESLFLAGS="$ESLFLAGS --alias:react-dom=preact/compat"
-ESLFLAGS="$ESLFLAGS --alias:react-dom/client=preact/compat/client"
+case "$react" in
+	react)
+		;;
+	preact)
+		ESLFLAGS="$ESLFLAGS --alias:react=preact/compat"
+		ESLFLAGS="$ESLFLAGS --alias:react-dom=preact/compat"
+		ESLFLAGS="$ESLFLAGS --alias:react-dom/client=preact/compat/client"
+		;;
+esac
 
 cat - "in.mk" > Makefile << EOF
 .POSIX:

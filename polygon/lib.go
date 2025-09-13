@@ -15,6 +15,7 @@ import (
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
+	"compress/gzip"
 	"sort"
 	"strconv"
 	"strings"
@@ -246,6 +247,7 @@ func Aggregates(c *Client, ctx context.Context, ch chan struct {
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
 // optionals:
 func Options(c *Client, ctx context.Context, ch chan options.Option, ticker string, kind options.Type, strike, peak int, start, end time.Time, attr options.Sort, dsc bool, limit int) error {
+
 	if ticker == "" {
 		return fmt.Errorf("error parsing ticker string in options query: %s", ticker)
 	}
@@ -297,6 +299,7 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 
 	// api.polygon.io/v3/reference/options/contracts/?underlying_ticker=SPY&contract_type=call&strike_price=436&expired=true&&apiKey=iYg_vHnH8uqb4SpOetyQDtOYUoVVGTcW
 	url := fmt.Sprintf("https://api.polygon.io/v3/reference/options/contracts?%s", values.Encode())
+	log.Println("URL", url)
 
 	for i, j := 0, 0; ; i++ {
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -304,12 +307,18 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 			return err
 		}
 
+		req.Header.Set("Accept-Encoding", "gzip")
+
 		res, err := c.Http.Do(req)
 		if err != nil {
 			return fmt.Errorf("failed to make request(#%d) to polygon API: %w", i+1, err)
 		}
 
-		dec := json.NewDecoder(res.Body)
+		gunzip, err := gzip.NewReader(res.Body)
+		if err != nil {
+			return fmt.Errorf("failed to decompress response(#%d) from polygon API: %w", i+1, err)
+		}
+		dec := json.NewDecoder(gunzip)
 
 		var r Response[[]contract]
 		if err = dec.Decode(&r); err != nil {
@@ -340,6 +349,7 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 
 	return nil
 }
+
 
 // w - you should be able to just say "5*time.Minute" for 5-minute candles, if dsc(descending) true, data is reversed
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
@@ -496,20 +506,21 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 	tree := btree.NewG(2, compare)
 	i := 1
 
+	N := 512
 	go func() {
 		var p peaker
 		for p.option = range opts {
 			p.ch = make(chan struct {
 				time.Time
 				aggregates.Aggregate
-			}, 1000)
+			}, N)
 			p.aggregate = aggregates.Aggregate{}
 			p.time = time.Time{}
 			tree.ReplaceOrInsert(p)
 			go func(p peaker, i int) {
 				ticker := p.option.Ticker(symbol)
 				e := time.Unix(0, 0)
-				if err := Aggregates(c, ctx, p.ch, ticker, width, e, time.Now().Sub(e), false, false, 1000); err != nil {
+				if err := Aggregates(c, ctx, p.ch, ticker, width, e, time.Now().Sub(e), false, false, N); err != nil {
 					cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", ticker, err))
 				}
 				close(p.ch)
@@ -518,13 +529,13 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 		}
 	}()
 
-	if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(dur), options.ExpirationDate, false, 100); err != nil {
+	if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(dur), options.Expiration, false, 100); err != nil {
 		cancel(fmt.Errorf("failed to fetch options: %w", err))
 	}
 
-	log.Println("FINISHED WITH OPTIONS")
-
 	close(opts)
+
+	log.Println("FINISHED WITH OPTIONS")
 
 	// since we're out of the "opts" loop, we know opts is closed, which means err was set.
 	if err := context.Cause(ctx); err != nil {
