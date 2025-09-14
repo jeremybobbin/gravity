@@ -249,10 +249,6 @@ const Dashboard = () => {
 			setExpiration(null)
 		}
 
-		if (size(chain) > 0) {
-			setChain({})
-		}
-
 		if (ticker === "") {
 			// no-op
 		} else {
@@ -315,6 +311,10 @@ const Dashboard = () => {
 			return
 		}
 
+		if (size(chain) > 0) {
+			console.log("size(chain)", size(chain), chain)
+			setChain({})
+		}
 		let date = new Date()
 		date.setDate(date.getDate() + 14)
 
@@ -469,7 +469,10 @@ const Dashboard = () => {
 						name="trip-start"
 						className="form-control mb-3"
 						value={fmt(expiration)}
-						onChange={(e) => setDate(e.target.value)}
+						onChange={(e) => {
+							const n = Date.parse(e.target.value)
+							setExpiration(new Date(n))
+						}}
 						min={fmt(min)}
 						max={fmt(max)}
 					/>

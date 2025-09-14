@@ -16,10 +16,84 @@ import (
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
+	"mickey"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var (
+	GetTickers chan io.Reader = make(chan io.Reader)
+)
+
+func FetchTickers(ctx context.Context, client *polygon.Client) {
+	defer close(GetTickers)
+
+	var (
+		ok bool
+		r io.Reader
+		ch chan io.Reader
+		muxer *mickey.Muxer
+		muxers = make(chan *mickey.Muxer)
+	)
+
+
+	go func() {
+		defer close(muxers)
+
+		for t := time.NewTicker(24*time.Hour);; <-t.C {
+			tickers := make(chan polygon.Ticker)
+			go func() {
+				defer close(tickers)
+
+				err := polygon.Tickers(client, ctx, tickers, 0, false, 0, "")
+				if err != nil {
+					log.Println("Tickers error:", err)
+				}
+			}()
+
+			var (
+				w io.WriteCloser
+				r io.ReadCloser
+			)
+			r, w = io.Pipe()
+
+			go func() {
+				defer w.Close()
+
+				for t := range tickers {
+					if len(t.Ticker) >= 2 && t.Ticker[1] == ':' {
+						continue
+					}
+					fmt.Fprintf(w, "%s\n", t.Ticker)
+				}
+			}()
+
+			select {
+			case muxers<-mickey.New(r):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	for {
+
+		select {
+		case ch<-r:
+			r = muxer.NewReader()
+		case muxer, ok = <-muxers:
+			if !ok {
+				return
+			}
+			if r == nil {
+				r = muxer.NewReader()
+			}
+			ch = GetTickers
+		}
+	}
+
+}
 
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK
@@ -31,27 +105,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 	switch path {
 	case "tickers":
-		tickers := make(chan polygon.Ticker)
-		go func() {
-			err := polygon.Tickers(client, ctx, tickers, 0, false, 0, "")
-			if err != nil {
-				log.Println("Tickers error:", err)
-			}
-			close(tickers)
-		}()
-
-		var w io.WriteCloser
-		r, w = io.Pipe()
-
-		go func() {
-			for t := range tickers {
-				if len(t.Ticker) >= 2 && t.Ticker[1] == ':' {
-					continue
-				}
-				fmt.Fprintf(w, "%s\n", t.Ticker)
-			}
-		}()
-
+		r = io.NopCloser(<-GetTickers)
 		return
 	case "expirations":
 		key := req.URL.Path[len("/expirations/"):]
@@ -78,7 +132,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		ch := make(chan options.Option)
 		go func() {
 			t := time.Now()
-			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*7), t.Add(time.Hour*24*14), options.Expiration, false, 10)
+			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*21), t.Add(time.Hour*24*21), options.Expiration, false, 10)
 			if err != nil {
 				log.Println("fetch options error:", err)
 			}
@@ -210,5 +264,7 @@ func main() {
 
 	c := polygon.NewClient(client, "D9dcvpW0vw8CG72xsBal42pGTK66lSE9")
 
-	ServeHTTP(ctx, c)
+	go FetchTickers(ctx, c)
+
+	ServeHTTP(ctx, c, handle)
 }

@@ -12,7 +12,10 @@ import (
 	"os"
 	"polygon"
 	"time"
+	"io"
 )
+
+//type Handler handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser)
 
 func Listen(ctx context.Context, ch chan net.Conn, listener net.Listener) {
 	defer close(ch)
@@ -36,7 +39,10 @@ var (
 	ServeDirectory string
 )
 
-func ServeHTTP(ctx context.Context, client *polygon.Client) {
+
+type Handle func(context.Context, *http.Request, net.Conn, *polygon.Client) (int, http.Header, io.ReadCloser)
+
+func ServeHTTP(ctx context.Context, client *polygon.Client, handle Handle) {
 	var (
 		err      error
 		listener net.Listener
