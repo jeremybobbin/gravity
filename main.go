@@ -123,13 +123,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 	}
 
 	switch path {
-	case "":
-		code = http.StatusMovedPermanently
-		header = http.Header{
-			"Location": []string{"/dashboard/"},
-		}
-		return
-
 	case "tickers":
 		tickers := make(chan polygon.Ticker)
 		go func() {

@@ -13,6 +13,10 @@ function fmt(date) {
 	return (date ? date.toISOString().slice(0, 10) : "")
 }
 
+function optionString(symbol, expiration, type, strike) {
+	const date = fmt(expiration).replace(/[^0-9]+/g, '')
+	return `${symbol}${date}${type ? "C" : "P" }${String(strike).pad(8, '0')}`
+}
 
 function json(r) {
 	const { statusText } = r
@@ -125,6 +129,27 @@ function Table({chain, expiration, setStrike}) {
 	}
 }
 
+const Hash = {
+	get: function() {
+		let hash = window.location.hash
+		if (hash.length > 0 && hash[0] == '#') {
+			hash = hash.slice(1)
+		}
+		return decodeURI(hash)
+	},
+
+	set: function(h) {
+		if (h === "" || h === null || h === undefined) {
+			window.location.hash = ""
+		} else if (h.length > 0 && h[0] == '#') {
+			window.location.hash = "#" + encodeURI(h.slice(1))
+		} else {
+			window.location.hash = "#" + encodeURI(h)
+		}
+	},
+	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
+}
+
 const Dashboard = () => {
 	const [ticker,      setTicker]      = useState("")
 	const [tickers,     setTickers]     = useState({})
@@ -151,6 +176,23 @@ const Dashboard = () => {
 	if (expiration === null && !isNaN(min)) {
 		setExpiration(min)
 	}
+
+	useEffect(() => {
+		const fn = (event) => {
+			console.log("Hash change", event)
+			if (abort.current) {
+				abort.current("user pressed back button before promise could complete")
+				return
+			}
+
+			const hash = Hash.get()
+			ref.current.value = hash
+			setQuery(hash)
+		}
+
+		window.addEventListener('hashchange', fn);
+		return window.removeEventListener.bind(window, 'hashchange', fn);
+	}, [setTicker, setStrike, setExpiration]);
 
 	useEffect(() => {
 		const r = new XMLHttpRequest();
@@ -291,7 +333,7 @@ const Dashboard = () => {
 							ref={ref}
 							name="ticker"
 							type="text"
-							list="TODO"
+							list="tickers"
 							onChange={(e) => {
 								e.preventDefault()
 								const v = e.target.value.toUpperCase()
@@ -303,7 +345,7 @@ const Dashboard = () => {
 							}}
 						/>
 						<List
-							id="TODO"
+							id="tickers"
 							items={tickers}
 						/>
 					</label>

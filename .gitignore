@@ -1,4 +1,4 @@
 Makefile
 options-n*
 node_modules
-public
+public/index.*js

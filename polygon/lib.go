@@ -355,11 +355,17 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 // context, channel, ticker, option contract type(call/put), strike(& peak) expiration range, start & dur(expiration range duration), sort attribute, descending, limit
 // optionals:
 func Tickers(c *Client, ctx context.Context, ch chan Ticker, attr options.Sort, dsc bool, limit int, prefix string) error {
-	// An underlying or deliverable associated with an option contract.
+	type Underlying struct {
+		Amount     float64 `json:"amount,omitempty"`
+		Type       string  `json:"type,omitempty"`
+		Underlying string  `json:"underlying,omitempty"`
+	}
+
 	values := url.Values{}
 
 	values.Set("apiKey", c.Key)
 	values.Set("active", "true")
+	values.Set("market", "stocks")
 
 	if attr != options.None {
 		values.Set("sort", attr.String())
@@ -390,7 +396,6 @@ func Tickers(c *Client, ctx context.Context, ch chan Ticker, attr options.Sort, 
 		values.Set("limit", strconv.Itoa(limit))
 	}
 
-	// api.polygon.io/v3/reference/options/contracts/?underlying_ticker=SPY&contract_type=call&strike_price=436&expired=true&&apiKey=iYg_vHnH8uqb4SpOetyQDtOYUoVVGTcW
 	url := fmt.Sprintf("https://api.polygon.io/v3/reference/tickers?%s", values.Encode())
 
 	for i, j := 0, 0; ; i++ {
@@ -399,12 +404,18 @@ func Tickers(c *Client, ctx context.Context, ch chan Ticker, attr options.Sort, 
 			return err
 		}
 
+		req.Header.Set("Accept-Encoding", "gzip")
+
 		res, err := c.Http.Do(req)
 		if err != nil {
 			return fmt.Errorf("failed to make request(#%d) to polygon API: %w", i+1, err)
 		}
 
-		dec := json.NewDecoder(res.Body)
+		gunzip, err := gzip.NewReader(res.Body)
+		if err != nil {
+			return fmt.Errorf("failed to decompress response(#%d) from polygon API: %w", i+1, err)
+		}
+		dec := json.NewDecoder(gunzip)
 
 		var r Response[[]Ticker]
 		if err = dec.Decode(&r); err != nil {
