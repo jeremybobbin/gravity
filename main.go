@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	//"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	//"net/url"
 	"os"
 	filepath "path"
 	"polygon"
@@ -22,97 +20,6 @@ import (
 	"strings"
 	"time"
 )
-
-/*
-func Tickers(c *polygon.Client, ctx context.Context, ch chan polygon.Ticker, attr options.Sort, dsc bool, limit int, prefix string) error {
-	type Underlying struct {
-		Amount     float64 `json:"amount,omitempty"`
-		Type       string  `json:"type,omitempty"`
-		Underlying string  `json:"underlying,omitempty"`
-	}
-
-	values := url.Values{}
-
-	values.Set("apiKey", c.Key)
-	values.Set("active", "true")
-	values.Set("market", "stocks")
-
-	if attr != options.None {
-		values.Set("sort", attr.String())
-	}
-
-	if dsc {
-		values.Set("order", "dsc")
-	} else {
-		values.Set("order", "asc")
-	}
-
-	if prefix != "" {
-		values.Set("ticker.gte", prefix)
-		p2 := []byte(prefix)
-
-		for i := len(p2); i > 0; i-- {
-			if p2[i-1] == 'Z' {
-				p2 = p2[:len(p2)-1]
-			} else {
-				p2[i-1] = p2[i-1] + 1
-				break
-			}
-		}
-		values.Set("ticker.lt", string(p2))
-	}
-
-	if limit > 0 {
-		values.Set("limit", strconv.Itoa(limit))
-	}
-
-	url := fmt.Sprintf("https://api.polygon.io/v3/reference/tickers?%s", values.Encode())
-
-	for i, j := 0, 0; ; i++ {
-		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-		if err != nil {
-			return err
-		}
-
-		req.Header.Set("Accept-Encoding", "gzip")
-
-		res, err := c.Http.Do(req)
-		if err != nil {
-			return fmt.Errorf("failed to make request(#%d) to polygon API: %w", i+1, err)
-		}
-
-		gunzip, err := gzip.NewReader(res.Body)
-		if err != nil {
-			return fmt.Errorf("failed to decompress response(#%d) from polygon API: %w", i+1, err)
-		}
-		dec := json.NewDecoder(gunzip)
-
-		var r polygon.Response[[]polygon.Ticker]
-		if err = dec.Decode(&r); err != nil {
-			return fmt.Errorf("failed to decode JSON response(#%d) from polygon API: %w", i+1, err)
-		} else if r.ErrorMessage != "" {
-			return fmt.Errorf("error from polygon API(#%d): %s", i+1, r.ErrorMessage)
-		}
-
-		for _, ticker := range r.Results {
-			select {
-			case ch <- ticker:
-				j++
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-
-		if r.NextURL == "" {
-			break
-		} else {
-			url = fmt.Sprintf("%s&apiKey=%s", r.NextURL, c.Key) // clown face
-		}
-	}
-
-	return nil
-}
-*/
 
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK

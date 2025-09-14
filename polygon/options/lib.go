@@ -89,7 +89,7 @@ func (o Option) Ticker(symbol string) string {
 
 func FromString(s string) (symbol string, o Option, err error) {
 	// O: (2), date (6), contract type (1), strike price (9),
-	min := 2 + 6 + 1 + 9
+	min := 2 + 6 + 1 + 8
 	if len(s) < min+1 { // min + 1: shortest ticker is 1 char
 		err = fmt.Errorf("options string '%s' is too short: %d - should be at least %d", s, len(s), min+1)
 		return

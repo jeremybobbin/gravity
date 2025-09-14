@@ -168,7 +168,7 @@ const Dashboard = () => {
 	const [strike,      setStrike]      = useState(option.strike)
 
 	const [tickers,     setTickers]     = useState({})
-	const [expirations, setExpirations] = useState({})
+	const [expirations, setExpirations] = useState(null)
 	const [fetching,    setFetching]    = useState(false)
 
 	const [chain,       setChain]       = useState({})
@@ -199,7 +199,7 @@ const Dashboard = () => {
 
 		window.addEventListener('hashchange', fn)
 		return window.removeEventListener.bind(window, 'hashchange', fn)
-	}, [setTicker, setStrike, setExpiration])
+	}, [])
 
 	useEffect(() => {
 		const s = Option.string({ticker, expiration, type, position, strike})
@@ -245,7 +245,7 @@ const Dashboard = () => {
 	}, [])
 
 	useEffect(() => {
-		if (expiration !== null && size(expirations) > 0)  {
+		if (expiration !== null && expirations !== null)  {
 			setExpiration(null)
 		}
 
@@ -261,42 +261,53 @@ const Dashboard = () => {
 			const r = requests.expirations
 			if (r.current) {
 				r.current.abort()
+				r.current = null
+				setFetching(false)
 			}
 
-			r.current = new XMLHttpRequest()
+			const promise = new Promise((resolve, reject) => {
+				r.current = new XMLHttpRequest()
 
-			r.current.open("GET", `/expirations/${type ? "call" : "put" }/${ticker}`, true)
-			r.current.onreadystatechange = function(e) {
-				switch (r.current.readyState) {
-				case 4: break
-				default: return
-				}
-
-				if (r.current.responseText.length <= 0) {
-					return
-				}
-
-				try {
-					if (r.current.status < 200 || r.current.status >= 300) {
-						throw r.current.status
+				r.current.open("GET", `/expirations/${type ? "call" : "put" }/${ticker}`, true)
+				r.current.onreadystatechange = function(e) {
+					switch (r.current.readyState) {
+					case 4: break
+					default: return
 					}
-					setExpirations(JSON.parse(r.current.responseText))
-				} catch (e) {
-					if (ref.current) {
-						ref.current.setCustomValidity(e)
-					} else {
-						console.log("no handle on input")
+
+					if (r.current.responseText.length <= 0) {
+						return
 					}
-					console.log("error fetching expirations:", e, " - text:", r.current.responseText)
-				} finally {
-					r.current = null
-					setFetching(false)
+
+					try {
+						if (r.current.status < 200 || r.current.status >= 300) {
+							reject(r.current.status)
+						}
+						setExpirations(JSON.parse(r.current.responseText))
+					} catch (e) {
+						if (ref.current) {
+							ref.current.setCustomValidity(e)
+						} else {
+							console.log("no handle on input")
+						}
+						console.log("error fetching expirations:", e, " - text:", r.current.responseText)
+					} finally {
+						r.current = null
+						setFetching(false)
+						resolve()
+					}
 				}
+
+				setFetching(true)
+				r.current.send()
+			})
+			return () => {
+				promise.then(() => {
+					setExpirations({})
+				})
 			}
-
-			setFetching(true)
-			r.current.send()
 		}
+
 	}, [type, ticker])
 
 	useEffect(() => {
@@ -311,6 +322,7 @@ const Dashboard = () => {
 		const r = requests.chains
 		if (r.current) {
 			r.current.abort()
+			r.current = null
 			setFetching(false)
 		}
 
@@ -333,14 +345,14 @@ const Dashboard = () => {
 			} catch (e) {
 				console.log("error fetching expirations:", e, " - text:", r.current.responseText)
 			} finally {
-				setFetching(false)
 				r.current = null
+				setFetching(false)
 			}
 		}
 
 		r.current.send()
 		setFetching(true)
-	}, [type, expiration])
+	}, [type, ticker, expiration, expirations])
 
 	return (
 		<React.Fragment>
@@ -359,6 +371,7 @@ const Dashboard = () => {
 								const v = e.target.value.toUpperCase()
 									.replace(/^[^A-Z]+/g, '')
 									.replace(/^[^A-Z:0-9\.]/g, '')
+									.slice(0, 7)
 
 								ref.current.value = v
 								setTicker(v)
