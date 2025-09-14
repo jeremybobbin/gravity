@@ -1,5 +1,7 @@
 import React, {StrictMode, useState, useEffect, useRef, useCallback} from 'react'
-import ReactDOM from 'react-dom/client';
+import ReactDOM from 'react-dom/client'
+
+import * as Option from './option'
 
 export function size(object) {
 	let n = 0
@@ -11,11 +13,6 @@ export function size(object) {
 
 function fmt(date) {
 	return (date ? date.toISOString().slice(0, 10) : "")
-}
-
-function optionString(symbol, expiration, type, strike) {
-	const date = fmt(expiration).replace(/[^0-9]+/g, '')
-	return `${symbol}${date}${type ? "C" : "P" }${String(strike).pad(8, '0')}`
 }
 
 function json(r) {
@@ -35,9 +32,9 @@ function range(object) {
 	const dates = [
 		new Date(),
 		new Date(0)
-	];
+	]
 
-	dates[0].setFullYear(dates[0].getFullYear() + 10);
+	dates[0].setFullYear(dates[0].getFullYear() + 10)
 
 	for (key in object) {
 		const date = new Date(key)
@@ -137,7 +134,6 @@ const Hash = {
 		}
 		return decodeURI(hash)
 	},
-
 	set: function(h) {
 		if (h === "" || h === null || h === undefined) {
 			window.location.hash = ""
@@ -150,17 +146,32 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
+let option
+try {
+	option = Option.parse(Hash.get())
+} catch (e) {
+	option = {
+		ticker: "",
+		position: null,
+		type: true,
+		expiration: null,
+		strike: 0,
+	}
+	console.log("error parsing hash", e)
+}
+
 const Dashboard = () => {
-	const [ticker,      setTicker]      = useState("")
+	const [ticker,      setTicker]      = useState(option.ticker)
+	const [position,    setPosition]    = useState(option.position)
+	const [type,        setType]        = useState(option.type)
+	const [expiration,  setExpiration]  = useState(option.expiration)
+	const [strike,      setStrike]      = useState(option.strike)
+
 	const [tickers,     setTickers]     = useState({})
-	const [calendar,    setCalendar]    = useState([])
 	const [expirations, setExpirations] = useState({})
-	const [chain,       setChain]       = useState({})
-	const [position,    setPosition]    = useState(true)
-	const [type,        setType]        = useState(true)
 	const [fetching,    setFetching]    = useState(false)
-	const [strike,      setStrike]      = useState(0)
-	const [expiration,  setExpiration]  = useState(null)
+
+	const [chain,       setChain]       = useState({})
 
 	const ref = useRef(null)
 	const requests = {
@@ -169,7 +180,7 @@ const Dashboard = () => {
 	}
 
 	let min, max
-	if (size(expirations) !== 0) {
+	if (size(expirations) > 0) {
 		[min, max] = range(expirations)
 	}
 
@@ -179,29 +190,33 @@ const Dashboard = () => {
 
 	useEffect(() => {
 		const fn = (event) => {
-			console.log("Hash change", event)
-			if (abort.current) {
-				abort.current("user pressed back button before promise could complete")
-				return
+			try {
+				const option = Option.parse(Hash.get())
+			} catch (e) {
+				console.log(e)
 			}
-
-			const hash = Hash.get()
-			ref.current.value = hash
-			setQuery(hash)
 		}
 
-		window.addEventListener('hashchange', fn);
-		return window.removeEventListener.bind(window, 'hashchange', fn);
-	}, [setTicker, setStrike, setExpiration]);
+		window.addEventListener('hashchange', fn)
+		return window.removeEventListener.bind(window, 'hashchange', fn)
+	}, [setTicker, setStrike, setExpiration])
 
 	useEffect(() => {
-		const r = new XMLHttpRequest();
-		r.open("GET", "/tickers", true);
+		const s = Option.string({ticker, expiration, type, position, strike})
+		if (s !== Hash.get()) {
+			Hash.set(s)
+		}
+	}, [ticker, type, position, strike, expiration])
+
+
+	useEffect(() => {
+		const r = new XMLHttpRequest()
+		r.open("GET", "/tickers", true)
 		let i = 0
 
 		r.onreadystatechange = function(e) {
 			switch (r.readyState) {
-			case 3: break;
+			case 3: break
 			default:
 				return
 			}
@@ -224,14 +239,19 @@ const Dashboard = () => {
 			}
 
 			setTickers(t => lines.reduce((acc, e) => (acc[e] = null, acc), t))
-		};
+		}
 
-		r.send();
+		r.send()
 	}, [])
 
 	useEffect(() => {
-		setChain({})
-		setExpiration(null)
+		if (expiration !== null && size(expirations) > 0)  {
+			setExpiration(null)
+		}
+
+		if (size(chain) > 0) {
+			setChain({})
+		}
 
 		if (ticker === "") {
 			// no-op
@@ -243,12 +263,12 @@ const Dashboard = () => {
 				r.current.abort()
 			}
 
-			r.current = new XMLHttpRequest();
+			r.current = new XMLHttpRequest()
 
-			r.current.open("GET", `/expirations/${type ? "call" : "put" }/${ticker}`, true);
+			r.current.open("GET", `/expirations/${type ? "call" : "put" }/${ticker}`, true)
 			r.current.onreadystatechange = function(e) {
 				switch (r.current.readyState) {
-				case 4: break;
+				case 4: break
 				default: return
 				}
 
@@ -272,10 +292,10 @@ const Dashboard = () => {
 					r.current = null
 					setFetching(false)
 				}
-			};
+			}
 
 			setFetching(true)
-			r.current.send();
+			r.current.send()
 		}
 	}, [type, ticker])
 
@@ -284,8 +304,8 @@ const Dashboard = () => {
 			return
 		}
 
-		let date = new Date();
-		date.setDate(date.getDate() + 14);
+		let date = new Date()
+		date.setDate(date.getDate() + 14)
 
 
 		const r = requests.chains
@@ -294,13 +314,13 @@ const Dashboard = () => {
 			setFetching(false)
 		}
 
-		r.current = new XMLHttpRequest();
+		r.current = new XMLHttpRequest()
 
-		r.current.open("GET", `/chains/${type ? "call" : "put" }/${ticker}/${fmt(expiration)}`, true);
+		r.current.open("GET", `/chains/${type ? "call" : "put" }/${ticker}/${fmt(expiration)}`, true)
 
 		r.current.onreadystatechange = function(e) {
 			switch (r.current.readyState) {
-			case 4: break;
+			case 4: break
 			default: return
 			}
 
@@ -316,9 +336,9 @@ const Dashboard = () => {
 				setFetching(false)
 				r.current = null
 			}
-		};
+		}
 
-		r.current.send();
+		r.current.send()
 		setFetching(true)
 	}, [type, expiration])
 
@@ -338,7 +358,7 @@ const Dashboard = () => {
 								e.preventDefault()
 								const v = e.target.value.toUpperCase()
 									.replace(/^[^A-Z]+/g, '')
-									.replace(/^[^A-Z:0-9\.]/g, '');
+									.replace(/^[^A-Z:0-9\.]/g, '')
 
 								ref.current.value = v
 								setTicker(v)
@@ -452,9 +472,10 @@ const Dashboard = () => {
 	)
 }
 
-const root = ReactDOM.createRoot(document.getElementById('root'));
+const root = ReactDOM.createRoot(document.getElementById('root'))
+
 root.render(
 	<StrictMode>
 		<Dashboard />
 	</StrictMode>
-);
+)
