@@ -211,6 +211,43 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			"Content-Type": []string{"application/json"},
 		}
 		return
+	case "price":
+		key := req.URL.Path[len("/price/"):]
+		keys := strings.Split(key, "/")
+		if len(keys) < 1 {
+			return http.StatusBadRequest, nil, nil
+		}
+
+		ticker := keys[0]
+
+
+		ch := make(chan struct { time.Time; aggregates.Aggregate } )
+
+		go func() {
+			err := polygon.Aggregates(client, ctx, ch, ticker, 1*time.Hour, time.Now().Add(-time.Hour*24*7), time.Hour*24, false, false, 10)
+			if err != nil {
+				log.Println("fetch aggregates error:", err)
+			}
+			close(ch)
+		}()
+
+		var agg aggregates.Aggregate
+		for r := range ch {
+			agg = r.Aggregate
+			log.Println("agg", agg)
+		}
+
+		buf, err := json.Marshal(agg)
+		if err != nil {
+			log.Println("error marshalling aggregation:", err)
+			return http.StatusInternalServerError, nil, nil
+		}
+
+		r = io.NopCloser(bytes.NewReader(buf))
+		header = http.Header{
+			"Content-Type": []string{"application/json"},
+		}
+		return
 	default:
 		if req.Method != "GET" {
 			return http.StatusNotFound, nil, nil
