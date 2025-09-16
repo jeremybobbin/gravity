@@ -16,6 +16,7 @@ import (
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
+	"polygon/quotes"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,6 +55,19 @@ type Ticker struct {
 }
 
 type Chain map[options.Option]aggregates.Aggregate
+
+type quote struct {
+	AskExchange     int       `json:"ask_exchange"`
+	AskPrice        float64   `json:"ask_price"`
+	AskSize         int       `json:"ask_size"`
+	BidExchange     int       `json:"bid_exchange"`
+	BidPrice        float64   `json:"bid_price"`
+	BidSize         int       `json:"bid_size"`
+	Conditions      []int     `json:"conditions"`
+	ParticipantTime int64 `json:"participant_timestamp"`
+	SequenceNumber  int       `json:"sequence_number"`
+	SIPTime         int64 `json:"sip_timestamp"`
+}
 
 type aggregate struct {
 	Close        float64 `json:"c,omitempty"`
@@ -128,6 +142,109 @@ func TimeFactor(w time.Duration) (int, string, error) {
 	}
 
 	return int(v), span, nil
+}
+
+func Quotes(c *Client, ctx context.Context, bids, asks chan quotes.Quote, symbol string, t time.Time, dsc bool, limit int) error {
+	// Polygon.io API aggregate
+	values := url.Values{}
+
+	values.Set("apiKey", c.Key)
+
+	if dsc {
+		values.Set("sort", "dsc")
+	} else {
+		values.Set("sort", "asc")
+	}
+
+	if limit > 0 {
+		values.Set("limit", strconv.Itoa(limit))
+	}
+
+	if t.IsZero() {
+	} else {
+		values.Set("expiration_date", t.Format("2006-01-02"))
+	}
+
+	url := fmt.Sprintf("https://api.polygon.io/v3/quotes/%s?%s",
+		symbol,
+		values.Encode())
+
+	var i, j int
+	for i, j = 0, 0; ; i++ {
+		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+		if err != nil {
+			return err
+		}
+
+		res, err := c.Http.Do(req)
+		if err != nil {
+			return err
+		}
+
+		dec := json.NewDecoder(res.Body)
+
+		var r Response[json.RawMessage]
+		if err = dec.Decode(&r); err != nil {
+			return fmt.Errorf("failed to decode metadata in response(#%d) from polygon API: %w", i+1, err)
+		} else if r.ErrorMessage != "" {
+			return fmt.Errorf("error from polygon API(#%d): %s", i+1, r.ErrorMessage)
+		}
+
+		dec = json.NewDecoder(bytes.NewReader(r.Results))
+
+		t, err := dec.Token()
+
+		if (err != nil && err != io.EOF) || (err == nil && t != json.Delim('[')) {
+			return fmt.Errorf("failed to decode results in response(#%d) from polygon API: %w", i+1, err)
+		}
+
+		var e quote
+		for dec.More() {
+			err = dec.Decode(&e)
+			if err != nil {
+				return fmt.Errorf("failed to decode aggregate(#%d) from request(#%d) from polygon API: %w", i+1, j+1, err)
+			}
+
+			var (
+				ch chan quotes.Quote
+				q quotes.Quote
+			)
+
+			if e.AskExchange != 0 {
+				ch = asks
+				q = quotes.Quote{
+					Exchange: e.AskExchange,
+					Size:     e.AskSize,
+					Price:    currency.USDFromFloat(e.AskPrice),
+					Time:     time.Unix(0, e.SIPTime),
+				}
+			} else {
+				ch = bids
+				q = quotes.Quote{
+					Exchange: e.BidExchange,
+					Size:     e.BidSize,
+					Price:    currency.USDFromFloat(e.BidPrice),
+					Time:     time.Unix(0, e.SIPTime),
+				}
+			}
+
+			log.Println(q.Time.String(), q.Price, q.Size)
+
+			select {
+			case ch <- q:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+
+		if r.NextURL == "" {
+			break
+		} else {
+			url = fmt.Sprintf("%s&apiKey=%s", r.NextURL, c.Key) // clown face
+		}
+	}
+
+	return nil
 }
 
 // w - you should be able to just say "5*time.Minute" for 5-minute candles, if dsc(descending) true, data is reversed
