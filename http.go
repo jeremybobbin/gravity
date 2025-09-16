@@ -136,7 +136,7 @@ func ServeHTTP(ctx context.Context, client *polygon.Client, handle Handle) {
 			if req, err := http.ReadRequest(reader); err != nil {
 				log.Println("error reading request:", err)
 			} else {
-				ctx, cancel := context.WithDeadline(ctx, t)
+				ctx, cancel := context.WithDeadline(req.Context(), t)
 				defer cancel()
 
 				res := http.Response{
