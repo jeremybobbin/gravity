@@ -13,10 +13,12 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"polygon/aggregates"
 	"polygon/currency"
+	offers "polygon/offers"
 	"polygon/options"
-	"polygon/quotes"
+	quotes "polygon/quotes"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,19 +56,33 @@ type Ticker struct {
 	Type           string    `json:"type"`
 }
 
+type offer struct {
+	AskPrice float64 `json:"P",omitempty`
+	AskSize  int     `json:"S",omitempty`
+	//Ticker   string  `json:"T",omitempty`
+	Exchange int     `json:"X",omitempty`
+	BidPrice float64 `json:"p",omitempty`
+	Sequence int     `json:"q",omitempty`
+	BidSize  int     `json:"s",omitempty`
+	//Timestamp int64     `json:"t"`
+	Exchange1 int   `json:"x"`
+	Timestamp int64 `json:"y"`
+	Tape      int   `json:"z"`
+}
+
 type Chain map[options.Option]aggregates.Aggregate
 
 type quote struct {
-	AskExchange     int       `json:"ask_exchange"`
-	AskPrice        float64   `json:"ask_price"`
-	AskSize         int       `json:"ask_size"`
-	BidExchange     int       `json:"bid_exchange"`
-	BidPrice        float64   `json:"bid_price"`
-	BidSize         int       `json:"bid_size"`
-	Conditions      []int     `json:"conditions"`
-	ParticipantTime int64 `json:"participant_timestamp"`
-	SequenceNumber  int       `json:"sequence_number"`
-	SIPTime         int64 `json:"sip_timestamp"`
+	AskExchange     int     `json:"ask_exchange"`
+	AskPrice        float64 `json:"ask_price"`
+	AskSize         int     `json:"ask_size"`
+	BidExchange     int     `json:"bid_exchange"`
+	BidPrice        float64 `json:"bid_price"`
+	BidSize         int     `json:"bid_size"`
+	Conditions      []int   `json:"conditions"`
+	ParticipantTime int64   `json:"participant_timestamp"`
+	SequenceNumber  int     `json:"sequence_number"`
+	SIPTime         int64   `json:"sip_timestamp"`
 }
 
 type aggregate struct {
@@ -144,6 +160,52 @@ func TimeFactor(w time.Duration) (int, string, error) {
 	return int(v), span, nil
 }
 
+type Offers struct {
+	Time     time.Time    `json:"time"`
+	Ask      offers.Offer `json:"ask"`
+	Bid      offers.Offer `json:"bid"`
+	Exchange int          `json:"exchange"`
+}
+
+func BestOffers(c *Client, ctx context.Context, symbol string) (Offers, error) {
+	// Polygon.io API aggregate
+	values := url.Values{}
+
+	values.Set("apiKey", c.Key)
+
+	url := fmt.Sprintf("https://api.polygon.io/v2/last/nbbo/%s?%s",
+		symbol,
+		values.Encode())
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return Offers{}, err
+	}
+
+	res, err := c.Http.Do(req)
+	if err != nil {
+		return Offers{}, err
+	}
+
+	dec := json.NewDecoder(io.TeeReader(res.Body, os.Stderr))
+
+	var r Response[offer]
+	err = dec.Decode(&r)
+
+	return Offers{
+		Time:     time.Unix(0, r.Results.Timestamp),
+		Exchange: r.Results.Exchange,
+		Ask: offers.Offer{
+			Price: currency.USDFromFloat(r.Results.AskPrice),
+			Size:  r.Results.AskSize,
+		},
+		Bid: offers.Offer{
+			Price: currency.USDFromFloat(r.Results.BidPrice),
+			Size:  r.Results.BidSize,
+		},
+	}, err
+}
+
 func Quotes(c *Client, ctx context.Context, bids, asks chan quotes.Quote, symbol string, t time.Time, dsc bool, limit int) error {
 	// Polygon.io API aggregate
 	values := url.Values{}
@@ -207,7 +269,7 @@ func Quotes(c *Client, ctx context.Context, bids, asks chan quotes.Quote, symbol
 
 			var (
 				ch chan quotes.Quote
-				q quotes.Quote
+				q  quotes.Quote
 			)
 
 			if e.AskExchange != 0 {

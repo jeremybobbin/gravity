@@ -248,6 +248,34 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			"Content-Type": []string{"application/json"},
 		}
 		return
+
+	case "nbbo":
+		key := req.URL.Path[len("/nbbo/"):]
+		keys := strings.Split(key, "/")
+		if len(keys) < 1 {
+			return http.StatusBadRequest, nil, nil
+		}
+
+		ticker := keys[0]
+
+		nbbo, err := polygon.BestOffers(client, ctx, ticker)
+		if err != nil {
+			log.Println("fetch aggregates error:", err)
+			return http.StatusInternalServerError, nil, nil
+		}
+
+		buf, err := json.Marshal(nbbo)
+		if err != nil {
+			log.Println("error marshalling aggregation:", err)
+			return http.StatusInternalServerError, nil, nil
+		}
+
+		log.Println("SUPR")
+		r = io.NopCloser(bytes.NewReader(buf))
+		header = http.Header{
+			"Content-Type": []string{"application/json"},
+		}
+		return
 	default:
 		if req.Method != "GET" {
 			return http.StatusNotFound, nil, nil
