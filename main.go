@@ -16,6 +16,7 @@ import (
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
+	"polygon/orders"
 	"mickey"
 	"strconv"
 	"strings"
@@ -258,6 +259,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		ticker := keys[0]
 
+
 		nbbo, err := polygon.NBBO(client, ctx, ticker)
 		if err != nil {
 			log.Println("fetch aggregates error:", err)
@@ -272,6 +274,56 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		log.Println("SUPR")
 		r = io.NopCloser(bytes.NewReader(buf))
+		header = http.Header{
+			"Content-Type": []string{"application/json"},
+		}
+		return
+
+	case "nbbo2":
+		key := req.URL.Path[len("/nbbo2/"):]
+		keys := strings.Split(key, "/")
+		if len(keys) < 2 {
+			return http.StatusBadRequest, nil, nil
+		}
+
+		log.Println("KEYS", keys)
+
+		ticker := keys[0]
+		ch := make(chan polygon.Chains2Type)
+
+		day, err := time.Parse("2006-01-02", keys[1])
+		if err != nil {
+			log.Println("parsing date", err)
+			return http.StatusBadRequest, nil, nil
+		}
+
+		go func() {
+			err = polygon.Chains2(client, ctx, ch, ticker, options.Any, day, options.Strike, false, 1000)
+
+			close(ch)
+		}()
+
+		uh := make(map[currency.USD][2]orders.Order)
+
+		for r := range ch {
+			uh[r.USD] = r.Orders
+		}
+
+		// set in above go func
+		if err != nil {
+			log.Println("fetch nbbo's error:", err)
+			return http.StatusInternalServerError, nil, nil
+		}
+
+		buf, err := json.Marshal(uh)
+		if err != nil {
+			log.Println("error marshalling aggregation:", err)
+			return http.StatusInternalServerError, nil, nil
+		}
+
+
+		r = io.NopCloser(bytes.NewReader(buf))
+
 		header = http.Header{
 			"Content-Type": []string{"application/json"},
 		}
@@ -324,7 +376,7 @@ func main() {
 	ctx, _ := context.WithCancelCause(context.Background())
 	client := &http.Client{
 		Timeout:   0,
-		Transport: NewTransport(ctx, 16),
+		Transport: NewTransport(ctx, 64),
 	}
 
 	c := polygon.NewClient(client, "D9dcvpW0vw8CG72xsBal42pGTK66lSE9")

@@ -794,3 +794,53 @@ func Chains(c *Client, ctx context.Context, chains chan struct {
 
 	return nil
 }
+
+type Chains2Type struct {
+	USD currency.USD
+	Orders [2]orders.Order
+}
+
+func Chains2(c *Client, ctx context.Context, ch chan Chains2Type, symbol string, kind options.Type, start time.Time, attr options.Sort, dsc bool, limit int) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+
+	opts := make(chan options.Option)
+
+	go func() {
+		if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(time.Hour*24), options.Strike, false, 100); err != nil {
+			cancel(fmt.Errorf("failed to fetch options: %w", err))
+		}
+
+		close(opts)
+	}()
+
+	wg := &sync.WaitGroup{}
+
+	for o := range opts {
+		wg.Add(1)
+		go func(o options.Option) {
+			defer wg.Done()
+			nbbo, err := NBBO(c, ctx, o.Ticker(symbol))
+			if err != nil {
+				cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", o.Ticker(symbol), err))
+			}
+			e := Chains2Type{
+				USD: o.Strike,
+				Orders: nbbo,
+			}
+
+			select {
+			case ch<-e:
+			case <-ctx.Done():
+			}
+		}(o)
+	}
+
+	wg.Wait()
+	// since we're out of the "opts" loop, we know opts is closed, which means err was set.
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+
+	return nil
+}
+
