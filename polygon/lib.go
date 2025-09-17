@@ -16,9 +16,9 @@ import (
 	"os"
 	"polygon/aggregates"
 	"polygon/currency"
-	offers "polygon/offers"
 	"polygon/options"
-	quotes "polygon/quotes"
+	"polygon/orders"
+	"polygon/quotes"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,14 +160,7 @@ func TimeFactor(w time.Duration) (int, string, error) {
 	return int(v), span, nil
 }
 
-type Offers struct {
-	Time     time.Time    `json:"time"`
-	Ask      offers.Offer `json:"ask"`
-	Bid      offers.Offer `json:"bid"`
-	Exchange int          `json:"exchange"`
-}
-
-func NBBO(c *Client, ctx context.Context, symbol string) (Offers, error) {
+func NBBO(c *Client, ctx context.Context, symbol string) (pair [2]orders.Order, err error) {
 	// Polygon.io API aggregate
 	values := url.Values{}
 
@@ -177,14 +170,19 @@ func NBBO(c *Client, ctx context.Context, symbol string) (Offers, error) {
 		symbol,
 		values.Encode())
 
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	var (
+		req *http.Request
+		res *http.Response
+	)
+
+	req, err = http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return Offers{}, err
+		return
 	}
 
-	res, err := c.Http.Do(req)
+	res, err = c.Http.Do(req)
 	if err != nil {
-		return Offers{}, err
+		return
 	}
 
 	dec := json.NewDecoder(io.TeeReader(res.Body, os.Stderr))
@@ -192,14 +190,12 @@ func NBBO(c *Client, ctx context.Context, symbol string) (Offers, error) {
 	var r Response[offer]
 	err = dec.Decode(&r)
 
-	return Offers{
-		Time:     time.Unix(0, r.Results.Timestamp),
-		Exchange: r.Results.Exchange,
-		Ask: offers.Offer{
+	return [2]orders.Order{
+		orders.Order{
 			Price: currency.USDFromFloat(r.Results.AskPrice),
 			Size:  r.Results.AskSize,
 		},
-		Bid: offers.Offer{
+		orders.Order{
 			Price: currency.USDFromFloat(r.Results.BidPrice),
 			Size:  r.Results.BidSize,
 		},
