@@ -258,7 +258,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		ticker := keys[0]
 
-		nbbo, err := polygon.BestOffers(client, ctx, ticker)
+		nbbo, err := polygon.NBBO(client, ctx, ticker)
 		if err != nil {
 			log.Println("fetch aggregates error:", err)
 			return http.StatusInternalServerError, nil, nil

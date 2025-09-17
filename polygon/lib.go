@@ -167,7 +167,7 @@ type Offers struct {
 	Exchange int          `json:"exchange"`
 }
 
-func BestOffers(c *Client, ctx context.Context, symbol string) (Offers, error) {
+func NBBO(c *Client, ctx context.Context, symbol string) (Offers, error) {
 	// Polygon.io API aggregate
 	values := url.Values{}
 
