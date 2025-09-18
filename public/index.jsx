@@ -162,6 +162,8 @@ const Dashboard = () => {
 
 	const [chain,       setChain]       = useState({})
 
+	const [quote,       setQuote]       = useState(0)
+
 	const ref = useRef(null)
 	const requests = {
 		expirations: useRef(null),
@@ -299,6 +301,20 @@ const Dashboard = () => {
 	}, [type, ticker])
 
 	useEffect(() => {
+		console.log(`/nbbo/${ticker}`)
+		fetch(`/nbbo/${ticker}`)
+			.then(json)
+			.then(r => {
+				if (r[0]) {
+					setQuote(r[0].price)
+				} else if (r[1]) {
+					setQuote(r[1].price)
+				}
+				console.log(ticker, r)
+			})
+	}, [type, ticker])
+
+	useEffect(() => {
 		if (expirations === null || size(expirations) <= 0) {
 			return
 		}
@@ -347,128 +363,128 @@ const Dashboard = () => {
 
 	return (
 		<React.Fragment>
-			<div className="input-group" >
-				<form onSubmit={e => e.preventDefault()} >
-					<label htmlFor="search-input">
-						<input
-							className="form-control mb-3"
-							value={ticker}
-							ref={ref}
-							name="ticker"
-							type="text"
-							list="tickers"
-							onChange={(e) => {
-								e.preventDefault()
-								const v = e.target.value.toUpperCase()
-									.replace(/^[^A-Z]+/g, '')
-									.replace(/^[^A-Z:0-9\.]/g, '')
-									.slice(0, 7)
-
-								ref.current.value = v
-								setTicker(v)
-							}}
-						/>
-						<List
-							id="tickers"
-							items={tickers}
-						/>
-					</label>
-
-					<fieldset>
-						<div className="form-check">
-							<label
-								className="form-check-label"
-								htmlFor="short"
-							>
-								<input
-									className="form-check-input"
-									id="short"
-									name="direction"
-									type="radio"
-									value="short"
-									checked={!position}
-									onChange={() => setPosition(false)}
-									onClick={() => setPosition(false)}
-									required
-								/>
-								Short
-							</label>
-						</div>
-
-						<div className="form-check">
-							<label
-								className="form-check-label"
-								htmlFor="long"
-							>
-								<input
-									className="form-check-input"
-									id="long"
-									name="direction"
-									type="radio"
-									value="long"
-									checked={position}
-									onChange={() => setPosition(true)}
-									onClick={() => setPosition(true)}
-								/>
-								Long
-							</label>
-						</div>
-					</fieldset>
-
-					<fieldset>
-						<div className="form-check">
-							<label
-								className="form-check-label"
-								htmlFor="put"
-							>
-								<input
-									className="form-check-input"
-									id="put"
-									name="type"
-									value="put"
-									type="radio"
-									checked={!type}
-									onClick={() => setType(false)}
-									onChange={() => setType(false)}
-								/>
-								Put
-							</label>
-						</div>
-						<div className="form-check">
-							<label
-								className="form-check-label"
-								htmlFor="call"
-							>
-								<input
-									className="form-check-input"
-									id="call"
-									name="type"
-									value="call"
-									type="radio"
-									checked={type}
-									onClick={() => setType(true)}
-									onChange={() => setType(true)}
-								/>
-								Call
-							</label>
-						</div>
-					</fieldset>
-
+			<form onSubmit={e => e.preventDefault()} >
+				<div className="input-group mb-3" >
 					<input
-						type="date"
-						id="start"
-						name="trip-start"
-						className="form-control mb-3"
-						value={fmt(expiration)}
+						className="form-control"
+						value={ticker}
+						ref={ref}
+						name="ticker"
+						type="text"
+						list="tickers"
+						aria-describedby="basic-addon1"
 						onChange={(e) => {
-							const n = Date.parse(e.target.value)
-							setExpiration(new Date(n))
+							e.preventDefault()
+							const v = e.target.value.toUpperCase()
+								.replace(/^[^A-Z]+/g, '')
+								.replace(/^[^A-Z:0-9\.]/g, '')
+								.slice(0, 7)
+
+							ref.current.value = v
+							setTicker(v)
 						}}
-						min={fmt(min)}
-						max={fmt(max)}
 					/>
-				</form>
-			</div>
+					<span class="input-group-text" id="basic-addon2">${(quote/1000).toFixed(2)}</span>
+				</div>
+
+				<List
+					id="tickers"
+					items={tickers}
+				/>
+				<fieldset>
+					<div className="form-check">
+						<label
+							className="form-check-label"
+							htmlFor="short"
+						>
+							<input
+								className="form-check-input"
+								id="short"
+								name="direction"
+								type="radio"
+								value="short"
+								checked={!position}
+								onChange={() => setPosition(false)}
+								onClick={() => setPosition(false)}
+								required
+							/>
+							Short
+						</label>
+					</div>
+
+					<div className="form-check">
+						<label
+							className="form-check-label"
+							htmlFor="long"
+						>
+							<input
+								className="form-check-input"
+								id="long"
+								name="direction"
+								type="radio"
+								value="long"
+								checked={position}
+								onChange={() => setPosition(true)}
+								onClick={() => setPosition(true)}
+							/>
+							Long
+						</label>
+					</div>
+				</fieldset>
+
+				<fieldset>
+					<div className="form-check">
+						<label
+							className="form-check-label"
+							htmlFor="put"
+						>
+							<input
+								className="form-check-input"
+								id="put"
+								name="type"
+								value="put"
+								type="radio"
+								checked={!type}
+								onClick={() => setType(false)}
+								onChange={() => setType(false)}
+							/>
+							Put
+						</label>
+					</div>
+					<div className="form-check">
+						<label
+							className="form-check-label"
+							htmlFor="call"
+						>
+							<input
+								className="form-check-input"
+								id="call"
+								name="type"
+								value="call"
+								type="radio"
+								checked={type}
+								onClick={() => setType(true)}
+								onChange={() => setType(true)}
+							/>
+							Call
+						</label>
+					</div>
+				</fieldset>
+
+				<input
+					type="date"
+					id="start"
+					name="trip-start"
+					className="form-control mb-3"
+					value={fmt(expiration)}
+					onChange={(e) => {
+						const n = Date.parse(e.target.value)
+						setExpiration(new Date(n))
+					}}
+					min={fmt(min)}
+					max={fmt(max)}
+				/>
+			</form>
 
 			{(strike === 0 || !(strike in chain && chain[strike][position ? 1 : 0] !== null)) ? null : (
 				<em>
