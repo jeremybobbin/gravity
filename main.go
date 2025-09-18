@@ -7,17 +7,16 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mickey"
 	"mime"
 	"net"
 	"net/http"
 	"os"
 	filepath "path"
 	"polygon"
-	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
 	"polygon/orders"
-	"mickey"
 	"strconv"
 	"strings"
 	"time"
@@ -31,18 +30,17 @@ func FetchTickers(ctx context.Context, client *polygon.Client) {
 	defer close(GetTickers)
 
 	var (
-		ok bool
-		r io.Reader
-		ch chan io.Reader
-		muxer *mickey.Muxer
+		ok     bool
+		r      io.Reader
+		ch     chan io.Reader
+		muxer  *mickey.Muxer
 		muxers = make(chan *mickey.Muxer)
 	)
-
 
 	go func() {
 		defer close(muxers)
 
-		for t := time.NewTicker(24*time.Hour);; <-t.C {
+		for t := time.NewTicker(24 * time.Hour); ; <-t.C {
 			tickers := make(chan polygon.Ticker)
 			go func() {
 				defer close(tickers)
@@ -71,7 +69,7 @@ func FetchTickers(ctx context.Context, client *polygon.Client) {
 			}()
 
 			select {
-			case muxers<-mickey.New(r):
+			case muxers <- mickey.New(r):
 			case <-ctx.Done():
 				return
 			}
@@ -81,7 +79,7 @@ func FetchTickers(ctx context.Context, client *polygon.Client) {
 	for {
 
 		select {
-		case ch<-r:
+		case ch <- r:
 			r = muxer.NewReader()
 		case muxer, ok = <-muxers:
 			if !ok {
@@ -133,7 +131,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		ch := make(chan options.Option)
 		go func() {
 			t := time.Now()
-			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*21), t.Add(time.Hour*24*21), options.Expiration, false, 10)
+			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*21), t.Add(time.Hour*24*21), options.Expiration, false, 1000)
 			if err != nil {
 				log.Println("fetch options error:", err)
 			}
@@ -165,7 +163,9 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 		var contract options.Type
 
-		switch keys[0] {
+		ticker := keys[0]
+
+		switch keys[1] {
 		case "put":
 			contract = options.Put
 		case "call":
@@ -174,31 +174,38 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			return http.StatusBadRequest, nil, nil
 		}
 
-		ticker := keys[1]
 		day, err := time.Parse("2006-01-02", keys[2])
 		if err != nil {
 			log.Println("parsing date", err)
 			return http.StatusBadRequest, nil, nil
 		}
 
-		ch := make(chan struct {
-			time.Time
-			polygon.Chain
-		})
+		ch := make(chan polygon.ChainsType)
 
 		go func() {
-			err := polygon.Chains(client, ctx, ch, ticker, contract, 0, 0, day, time.Hour*24, time.Hour*24, options.Strike, false, 10)
+			err := polygon.Chains(client, ctx, ch, ticker, contract, day, 0, false, 1000)
 			if err != nil {
 				log.Println("fetch chains error:", err)
 			}
 			close(ch)
 		}()
 
-		m := make(map[currency.USD]aggregates.Aggregate)
+		m := make(map[currency.USD][2]*orders.Order)
+		var ok bool
+		var slice [2]*orders.Order
+
 		for r := range ch {
-			for opt, agg := range r.Chain {
-				m[opt.Strike] = agg
+			if slice, ok = m[r.USD]; !ok {
+				m[r.USD] = slice
 			}
+
+			for i := 0; i < 2; i++ {
+				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
+					slice[i] = new(orders.Order)
+					*slice[i] = r.Orders[i]
+				}
+			}
+			m[r.USD] = slice
 		}
 
 		buf, err := json.Marshal(m)
@@ -212,44 +219,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			"Content-Type": []string{"application/json"},
 		}
 		return
-	case "price":
-		key := req.URL.Path[len("/price/"):]
-		keys := strings.Split(key, "/")
-		if len(keys) < 1 {
-			return http.StatusBadRequest, nil, nil
-		}
-
-		ticker := keys[0]
-
-
-		ch := make(chan struct { time.Time; aggregates.Aggregate } )
-
-		go func() {
-			err := polygon.Aggregates(client, ctx, ch, ticker, 1*time.Hour, time.Now().Add(-time.Hour*24*7), time.Hour*24, false, false, 10)
-			if err != nil {
-				log.Println("fetch aggregates error:", err)
-			}
-			close(ch)
-		}()
-
-		var agg aggregates.Aggregate
-		for r := range ch {
-			agg = r.Aggregate
-			log.Println("agg", agg)
-		}
-
-		buf, err := json.Marshal(agg)
-		if err != nil {
-			log.Println("error marshalling aggregation:", err)
-			return http.StatusInternalServerError, nil, nil
-		}
-
-		r = io.NopCloser(bytes.NewReader(buf))
-		header = http.Header{
-			"Content-Type": []string{"application/json"},
-		}
-		return
-
 	case "nbbo":
 		key := req.URL.Path[len("/nbbo/"):]
 		keys := strings.Split(key, "/")
@@ -258,7 +227,6 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}
 
 		ticker := keys[0]
-
 
 		nbbo, err := polygon.NBBO(client, ctx, ticker)
 		if err != nil {
@@ -272,58 +240,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			return http.StatusInternalServerError, nil, nil
 		}
 
-		log.Println("SUPR")
 		r = io.NopCloser(bytes.NewReader(buf))
-		header = http.Header{
-			"Content-Type": []string{"application/json"},
-		}
-		return
-
-	case "nbbo2":
-		key := req.URL.Path[len("/nbbo2/"):]
-		keys := strings.Split(key, "/")
-		if len(keys) < 2 {
-			return http.StatusBadRequest, nil, nil
-		}
-
-		log.Println("KEYS", keys)
-
-		ticker := keys[0]
-		ch := make(chan polygon.Chains2Type)
-
-		day, err := time.Parse("2006-01-02", keys[1])
-		if err != nil {
-			log.Println("parsing date", err)
-			return http.StatusBadRequest, nil, nil
-		}
-
-		go func() {
-			err = polygon.Chains2(client, ctx, ch, ticker, options.Any, day, options.Strike, false, 1000)
-
-			close(ch)
-		}()
-
-		uh := make(map[currency.USD][2]orders.Order)
-
-		for r := range ch {
-			uh[r.USD] = r.Orders
-		}
-
-		// set in above go func
-		if err != nil {
-			log.Println("fetch nbbo's error:", err)
-			return http.StatusInternalServerError, nil, nil
-		}
-
-		buf, err := json.Marshal(uh)
-		if err != nil {
-			log.Println("error marshalling aggregation:", err)
-			return http.StatusInternalServerError, nil, nil
-		}
-
-
-		r = io.NopCloser(bytes.NewReader(buf))
-
 		header = http.Header{
 			"Content-Type": []string{"application/json"},
 		}
@@ -376,7 +293,7 @@ func main() {
 	ctx, _ := context.WithCancelCause(context.Background())
 	client := &http.Client{
 		Timeout:   0,
-		Transport: NewTransport(ctx, 64),
+		Transport: NewTransport(ctx, 32),
 	}
 
 	c := polygon.NewClient(client, "D9dcvpW0vw8CG72xsBal42pGTK66lSE9")

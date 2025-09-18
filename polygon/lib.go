@@ -7,13 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/btree"
 	"io"
-	"log"
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"polygon/aggregates"
 	"polygon/currency"
 	"polygon/options"
@@ -57,13 +54,13 @@ type Ticker struct {
 }
 
 type offer struct {
+	BidPrice float64 `json:"p",omitempty`
+	BidSize  int     `json:"s",omitempty`
 	AskPrice float64 `json:"P",omitempty`
 	AskSize  int     `json:"S",omitempty`
 	//Ticker   string  `json:"T",omitempty`
-	Exchange int     `json:"X",omitempty`
-	BidPrice float64 `json:"p",omitempty`
-	Sequence int     `json:"q",omitempty`
-	BidSize  int     `json:"s",omitempty`
+	Exchange int `json:"X",omitempty`
+	Sequence int `json:"q",omitempty`
 	//Timestamp int64     `json:"t"`
 	Exchange1 int   `json:"x"`
 	Timestamp int64 `json:"y"`
@@ -73,12 +70,12 @@ type offer struct {
 type Chain map[options.Option]aggregates.Aggregate
 
 type quote struct {
-	AskExchange     int     `json:"ask_exchange"`
-	AskPrice        float64 `json:"ask_price"`
-	AskSize         int     `json:"ask_size"`
 	BidExchange     int     `json:"bid_exchange"`
 	BidPrice        float64 `json:"bid_price"`
 	BidSize         int     `json:"bid_size"`
+	AskExchange     int     `json:"ask_exchange"`
+	AskPrice        float64 `json:"ask_price"`
+	AskSize         int     `json:"ask_size"`
 	Conditions      []int   `json:"conditions"`
 	ParticipantTime int64   `json:"participant_timestamp"`
 	SequenceNumber  int     `json:"sequence_number"`
@@ -185,19 +182,19 @@ func NBBO(c *Client, ctx context.Context, symbol string) (pair [2]orders.Order, 
 		return
 	}
 
-	dec := json.NewDecoder(io.TeeReader(res.Body, os.Stderr))
+	dec := json.NewDecoder(res.Body)
 
 	var r Response[offer]
 	err = dec.Decode(&r)
 
 	return [2]orders.Order{
 		orders.Order{
-			Price: currency.USDFromFloat(r.Results.AskPrice),
-			Size:  r.Results.AskSize,
-		},
-		orders.Order{
 			Price: currency.USDFromFloat(r.Results.BidPrice),
 			Size:  r.Results.BidSize,
+		},
+		orders.Order{
+			Price: currency.USDFromFloat(r.Results.AskPrice),
+			Size:  r.Results.AskSize,
 		},
 	}, err
 }
@@ -268,15 +265,7 @@ func Quotes(c *Client, ctx context.Context, bids, asks chan quotes.Quote, symbol
 				q  quotes.Quote
 			)
 
-			if e.AskExchange != 0 {
-				ch = asks
-				q = quotes.Quote{
-					Exchange: e.AskExchange,
-					Size:     e.AskSize,
-					Price:    currency.USDFromFloat(e.AskPrice),
-					Time:     time.Unix(0, e.SIPTime),
-				}
-			} else {
+			if e.BidExchange != 0 {
 				ch = bids
 				q = quotes.Quote{
 					Exchange: e.BidExchange,
@@ -284,9 +273,15 @@ func Quotes(c *Client, ctx context.Context, bids, asks chan quotes.Quote, symbol
 					Price:    currency.USDFromFloat(e.BidPrice),
 					Time:     time.Unix(0, e.SIPTime),
 				}
+			} else {
+				ch = asks
+				q = quotes.Quote{
+					Exchange: e.AskExchange,
+					Size:     e.AskSize,
+					Price:    currency.USDFromFloat(e.AskPrice),
+					Time:     time.Unix(0, e.SIPTime),
+				}
 			}
-
-			log.Println(q.Time.String(), q.Price, q.Size)
 
 			select {
 			case ch <- q:
@@ -475,7 +470,6 @@ func Options(c *Client, ctx context.Context, ch chan options.Option, ticker stri
 
 	// api.polygon.io/v3/reference/options/contracts/?underlying_ticker=SPY&contract_type=call&strike_price=436&expired=true&&apiKey=iYg_vHnH8uqb4SpOetyQDtOYUoVVGTcW
 	url := fmt.Sprintf("https://api.polygon.io/v3/reference/options/contracts?%s", values.Encode())
-	log.Println("URL", url)
 
 	for i, j := 0, 0; ; i++ {
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -655,158 +649,19 @@ func (c Chain) String() string {
 	return b.String()
 }
 
-func Chains(c *Client, ctx context.Context, chains chan struct {
-	time.Time
-	Chain
-}, symbol string, kind options.Type, strike, peak int, start time.Time, dur, width time.Duration, attr options.Sort, dsc bool, limit int) error {
-
-	type peaker struct {
-		option    options.Option
-		time      time.Time
-		aggregate aggregates.Aggregate
-		ch        chan struct {
-			time.Time
-			aggregates.Aggregate
-		}
-	}
-
-	compare := func(l, m peaker) bool {
-		if t1, t2 := l.time, m.time; t1 != t2 {
-			return t1.Before(t2)
-		}
-
-		// compare over-arching option
-		if l.option.Expiration != m.option.Expiration {
-			return l.option.Expiration.Before(m.option.Expiration)
-		} else if l.option.Type != m.option.Type {
-			return l.option.Type < m.option.Type
-		} else {
-			return l.option.Strike < m.option.Strike
-		}
-	}
-
-	ctx, cancel := context.WithCancelCause(ctx)
-
-	opts := make(chan options.Option)
-
-	tree := btree.NewG(2, compare)
-	i := 1
-
-	lock := &sync.Mutex{}
-
-	N := 512
-	go func() {
-		var p peaker
-		for p.option = range opts {
-			p.ch = make(chan struct {
-				time.Time
-				aggregates.Aggregate
-			}, N)
-			p.aggregate = aggregates.Aggregate{}
-			p.time = time.Time{}
-			lock.Lock()
-			tree.ReplaceOrInsert(p)
-			lock.Unlock()
-			go func(p peaker, i int) {
-				ticker := p.option.Ticker(symbol)
-				e := time.Unix(0, 0)
-				if err := Aggregates(c, ctx, p.ch, ticker, width, e, time.Now().Sub(e), false, false, N); err != nil {
-					cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", ticker, err))
-				}
-				close(p.ch)
-			}(p, i)
-			i++
-		}
-	}()
-
-	if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(dur), options.Expiration, false, 100); err != nil {
-		cancel(fmt.Errorf("failed to fetch options: %w", err))
-	}
-
-	close(opts)
-
-	log.Println("FINISHED WITH OPTIONS")
-
-	// since we're out of the "opts" loop, we know opts is closed, which means err was set.
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-
-	var t time.Time
-	var chain Chain
-
-	var e struct {
-		time.Time
-		aggregates.Aggregate
-	}
-	var ok bool
-
-	for {
-		lock.Lock()
-		if tree.Len() <= 0 {
-			break
-		}
-		p, _ := tree.DeleteMin()
-		lock.Unlock()
-
-		// send the chain along if either
-		// - all aggregates are now later than what's in the current chain
-		// - there are no other aggregates left
-		if chain != nil && len(chain) > 0 && !t.IsZero() && p.time != t {
-			select {
-			case chains <- struct {
-				time.Time
-				Chain
-			}{
-				t,
-				chain,
-			}:
-				chain = nil
-			case <-ctx.Done():
-				return fmt.Errorf("sending chain: %w", context.Cause(ctx))
-			}
-		}
-
-		if !p.time.IsZero() { // if time is initialized in the peaker struct
-			if chain == nil {
-				t = p.time
-				chain = make(map[options.Option]aggregates.Aggregate)
-			}
-
-			chain[p.option] = p.aggregate
-		}
-
-		select {
-		case e, ok = <-p.ch:
-			{
-				if ok {
-					p.aggregate = e.Aggregate
-					p.time = e.Time
-					lock.Lock()
-					tree.ReplaceOrInsert(p)
-					lock.Unlock()
-				}
-			}
-		case <-ctx.Done():
-			return fmt.Errorf("gathering aggregates: %w", context.Cause(ctx))
-		}
-	}
-
-	return nil
-}
-
-type Chains2Type struct {
-	USD currency.USD
+type ChainsType struct {
+	USD    currency.USD
+	Type   options.Type
 	Orders [2]orders.Order
 }
 
-func Chains2(c *Client, ctx context.Context, ch chan Chains2Type, symbol string, kind options.Type, start time.Time, attr options.Sort, dsc bool, limit int) error {
+func Chains(c *Client, ctx context.Context, ch chan ChainsType, symbol string, kind options.Type, start time.Time, attr options.Sort, dsc bool, limit int) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 
 	opts := make(chan options.Option)
 
 	go func() {
-		if err := Options(c, ctx, opts, symbol, 0, 0, 0, start, start.Add(time.Hour*24), options.Strike, false, 100); err != nil {
+		if err := Options(c, ctx, opts, symbol, kind, 0, 0, start, start.Add(time.Hour*24), options.Strike, false, 100); err != nil {
 			cancel(fmt.Errorf("failed to fetch options: %w", err))
 		}
 
@@ -823,13 +678,14 @@ func Chains2(c *Client, ctx context.Context, ch chan Chains2Type, symbol string,
 			if err != nil {
 				cancel(fmt.Errorf("could not fetch aggregates for ticker %s: %w", o.Ticker(symbol), err))
 			}
-			e := Chains2Type{
-				USD: o.Strike,
+			e := ChainsType{
+				USD:    o.Strike,
+				Type:   o.Type,
 				Orders: nbbo,
 			}
 
 			select {
-			case ch<-e:
+			case ch <- e:
 			case <-ctx.Done():
 			}
 		}(o)
@@ -843,4 +699,3 @@ func Chains2(c *Client, ctx context.Context, ch chan Chains2Type, symbol string,
 
 	return nil
 }
-

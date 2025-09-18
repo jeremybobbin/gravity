@@ -82,48 +82,37 @@ function Table({chain, expiration, setStrike}) {
 		setStrike(strike)
 	})
 
+	if (rows.length <= 0) {
+		return null
+	}
+
 	for (let strike in chain) {
-		const aggregate = chain[strike]
+		const orders = chain[strike]
+
 		rows[i++] = (
 			<tr onClick={(e) => (e.preventDefault(), setStrike(strike))} key={strike}>
-				<td><a href="#"> ${(strike/100.).toFixed(2)}      </a></td>
-				<td><a href="#"> ${(aggregate.o/100.).toFixed(2)} </a></td>
-				<td><a href="#"> ${(aggregate.c/100.).toFixed(2)} </a></td>
-				<td><a href="#"> ${(aggregate.h/100.).toFixed(2)} </a></td>
-				<td><a href="#"> ${(aggregate.l/100.).toFixed(2)} </a></td>
-				<td><a href="#"> {aggregate.t}                    </a></td>
-				<td><a href="#"> {aggregate.v}                    </a></td>
-				<td><a href="#"> {aggregate.vw}                   </a></td>
-				<td><a href="#"> {aggregate.otc ? "yes" : "no"}   </a></td>
+				<td>                 <a href="#"> ${(strike/1000.).toFixed(2)}          </a>            </td>
+				<td> { orders[0] ? ( <a href="#"> ${(orders[0].price/1000.).toFixed(2)} </a> ) : null } </td>
+				<td> { orders[1] ? ( <a href="#"> ${(orders[1].price/1000.).toFixed(2)} </a> ) : null } </td>
 			</tr>
 		)
 	}
 
 
-	if (rows.length <= 0) {
-		return null
-	} else {
-		return (
-			<table className="text-end">
-				<thead>
-					<tr>
-						<th>Strike</th>
-						<th>Open</th>
-						<th>Close</th>
-						<th>High</th>
-						<th>Low</th>
-						<th>Transactions</th>
-						<th>Volume</th>
-						<th>VW</th>
-						<th>OTC</th>
-					</tr>
-				</thead>
-				<tbody>
-					{rows}
-				</tbody>
-			</table>
-		)
-	}
+	return (
+		<table className="text-end">
+			<thead>
+				<tr>
+					<th>Strike</th>
+					<th>Bid</th>
+					<th>Ask</th>
+				</tr>
+			</thead>
+			<tbody>
+				{rows}
+			</tbody>
+		</table>
+	)
 }
 
 const Hash = {
@@ -279,14 +268,17 @@ const Dashboard = () => {
 						if (r.current.status < 200 || r.current.status >= 300) {
 							reject(r.current.status)
 						}
-						setExpirations(JSON.parse(r.current.responseText))
+
+						const e = JSON.parse(r.current.responseText)
+						setExpirations(e)
+						resolve(e)
 					} catch (e) {
 						if (ref.current) {
 							ref.current.setCustomValidity(e)
+							reject(e)
 						} else {
-							console.log("no handle on input")
+							reject("no handle on input")
 						}
-						console.log("error fetching expirations:", e, " - text:", r.current.responseText)
 					} finally {
 						r.current = null
 						setFetching(false)
@@ -312,7 +304,6 @@ const Dashboard = () => {
 		}
 
 		if (size(chain) > 0) {
-			console.log("size(chain)", size(chain), chain)
 			setChain({})
 		}
 		let date = new Date()
@@ -328,7 +319,7 @@ const Dashboard = () => {
 
 		r.current = new XMLHttpRequest()
 
-		r.current.open("GET", `/chains/${type ? "call" : "put" }/${ticker}/${fmt(expiration)}`, true)
+		r.current.open("GET", `/chains/${ticker}/${type ? "call" : "put" }/${fmt(expiration)}`, true)
 
 		r.current.onreadystatechange = function(e) {
 			switch (r.current.readyState) {
@@ -479,11 +470,16 @@ const Dashboard = () => {
 				</form>
 			</div>
 
-			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
-
-			{strike === 0  || !(strike in chain) ? null : (
-				<em>{type ? "call" : "put"} {ticker} at ${(strike/100.).toFixed(2)} for {(chain[strike].h/100.).toFixed(2)}</em>
+			{(strike === 0 || !(strike in chain && chain[strike][position ? 1 : 0] !== null)) ? null : (
+				<em>
+					{position ? "long" : "short"  }            {" "}
+					{type     ? "call" : "put"  }            {" "}
+					on {ticker} at ${(strike/1000.).toFixed(2)} {" "}
+					for ${(chain[strike][position ? 1 : 0].price/1000.).toFixed(2)}
+				</em>
 			)}
+
+			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
 		</React.Fragment>
 	)
 }
