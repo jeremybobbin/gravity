@@ -165,10 +165,24 @@ const Dashboard = () => {
 	const [quote,       setQuote]       = useState(0)
 
 	const ref = useRef(null)
+	const canvas = useRef(null)
 	const requests = {
 		expirations: useRef(null),
 		chains: useRef(null),
 	}
+
+	useEffect(() => {
+		const {width, height} = canvas.current
+		if (canvas.current) {
+			const ctx = canvas.current.getContext("2d");
+			for (let i = 25; i < height; i += 25) {
+				ctx.fillRect(0, i, width, 1);
+			}
+			for (let i = 25; i < width; i += 25) {
+				ctx.fillRect(i, 0, 1, height);
+			}
+		}
+	}, [])
 
 	let min, max
 	if (size(expirations) > 0) {
@@ -310,7 +324,6 @@ const Dashboard = () => {
 				} else if (r[1]) {
 					setQuote(r[1].price)
 				}
-				console.log(ticker, r)
 			})
 	}, [type, ticker])
 
@@ -494,6 +507,8 @@ const Dashboard = () => {
 					for ${(chain[strike][position ? 1 : 0].price/1000.).toFixed(2)}
 				</em>
 			)}
+
+			<canvas onClick={(e) => console.log(e)} ref={canvas} width="1000" height="1000"></canvas>
 
 			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
 		</React.Fragment>
