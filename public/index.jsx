@@ -448,7 +448,7 @@ const Dashboard = () => {
 								onClick={() => setType(false)}
 								onChange={() => setType(false)}
 							/>
-							Put
+							Put (right to sell)
 						</label>
 					</div>
 					<div className="form-check">
@@ -466,7 +466,7 @@ const Dashboard = () => {
 								onClick={() => setType(true)}
 								onChange={() => setType(true)}
 							/>
-							Call
+							Call (right to buy)
 						</label>
 					</div>
 				</fieldset>
