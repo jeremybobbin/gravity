@@ -1,6 +1,8 @@
 import React, {StrictMode, useState, useEffect, useRef, useCallback} from 'react'
 import ReactDOM from 'react-dom/client'
 
+import Graph from './graph'
+
 import * as Option from './option'
 
 export function size(object) {
@@ -149,64 +151,6 @@ try {
 	console.log("error parsing hash", e)
 }
 
-const Graph = ({quote}) => {
-	const [x, setX] = useState(0)
-	const [y, setY] = useState(0)
-	const canvas    = useRef(null)
-
-	useEffect(() => {
-		const {width, height} = canvas.current
-		const N = 64
-		if (canvas.current && quote != 0) {
-			const ctx = canvas.current.getContext("2d");
-			ctx.setLineDash([3, 4])
-			ctx.beginPath()
-			for (let i = N; i < height; i += N) {
-				ctx.moveTo(0, i)
-				ctx.lineTo(width, i)
-			}
-			for (let i = N; i < width; i += N) {
-				ctx.moveTo(i, 0)
-				ctx.lineTo(i, width)
-
-				const q = ((i/width)*quote*2)
-				const str = (q/1000).toFixed(2)
-				const m = ctx.measureText(str)
-
-				ctx.fillText(str, i+3, (width/2)+m.actualBoundingBoxAscent+3)
-
-			}
-			ctx.moveTo(0, height/2)
-			ctx.closePath()
-
-			ctx.fillRect(0, height/2-1, width, 2);
-			ctx.fillRect(width/2-1, 0, 2, height);
-
-			ctx.stroke()
-		}
-	}, [quote])
-
-	return (
-		<React.Fragment>
-			<em> {x}, </em>
-			<em> {y} </em>
-			<br />
-			<canvas
-				onMouseMove={(e) => {
-					const q = ((e.offsetX/canvas.current.width)*quote*2)
-					setX((q/1000).toFixed(2))
-					setY(e.offsetY)
-				}}
-				ref={canvas}
-				width="1024"
-				height="1024"
-			>
-			</canvas>
-		</React.Fragment>
-	)
-
-}
-
 const Dashboard = () => {
 	const [ticker,      setTicker]      = useState(option.ticker)
 	const [position,    setPosition]    = useState(option.position)
@@ -221,6 +165,8 @@ const Dashboard = () => {
 	const [chain,       setChain]       = useState({})
 
 	const [quote,       setQuote]       = useState(0)
+	const [width,       setWidth]       = useState(window.innerWidth)
+	const [height,      setHeight]      = useState(window.innerHeight)
 
 	const ref = useRef(null)
 	const requests = {
@@ -236,6 +182,16 @@ const Dashboard = () => {
 	if (expiration === null && !isNaN(min)) {
 		setExpiration(min)
 	}
+
+	const resize = useCallback((e) => (
+		setWidth(e.target.innerWidth),
+		setHeight(e.target.innerHeight)
+	), [setWidth, setHeight])
+
+	useEffect(() => {
+		window.addEventListener('resize', resize);
+		return window.removeEventListener.bind(window, 'resize', resize)
+	}, [resize]);
 
 	useEffect(() => {
 		const fn = (event) => {
@@ -552,7 +508,7 @@ const Dashboard = () => {
 				</em>
 			)}
 
-			<Graph 	quote={quote} />
+			<Graph 	quote={quote} width={Math.min(width-16, height)} height={Math.min(width-16, height)} />
 			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
 		</React.Fragment>
 	)
