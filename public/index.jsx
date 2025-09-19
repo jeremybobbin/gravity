@@ -149,6 +149,64 @@ try {
 	console.log("error parsing hash", e)
 }
 
+const Graph = ({quote}) => {
+	const [x, setX] = useState(0)
+	const [y, setY] = useState(0)
+	const canvas    = useRef(null)
+
+	useEffect(() => {
+		const {width, height} = canvas.current
+		const N = 64
+		if (canvas.current && quote != 0) {
+			const ctx = canvas.current.getContext("2d");
+			ctx.setLineDash([3, 4])
+			ctx.beginPath()
+			for (let i = N; i < height; i += N) {
+				ctx.moveTo(0, i)
+				ctx.lineTo(width, i)
+			}
+			for (let i = N; i < width; i += N) {
+				ctx.moveTo(i, 0)
+				ctx.lineTo(i, width)
+
+				const q = ((i/width)*quote*2)
+				const str = (q/1000).toFixed(2)
+				const m = ctx.measureText(str)
+
+				ctx.fillText(str, i+3, (width/2)+m.actualBoundingBoxAscent+3)
+
+			}
+			ctx.moveTo(0, height/2)
+			ctx.closePath()
+
+			ctx.fillRect(0, height/2-1, width, 2);
+			ctx.fillRect(width/2-1, 0, 2, height);
+
+			ctx.stroke()
+		}
+	}, [quote])
+
+	return (
+		<React.Fragment>
+			<em> {x}, </em>
+			<em> {y} </em>
+			<br />
+			<canvas
+				onMouseMove={(e) => {
+					const q = ((e.offsetX/canvas.current.width)*quote*2)
+					setX((q/1000).toFixed(2))
+					setY(e.offsetY)
+				}}
+				ref={canvas}
+				width="1024"
+				height="1024"
+			>
+			</canvas>
+		</React.Fragment>
+	)
+
+}
+
 const Dashboard = () => {
 	const [ticker,      setTicker]      = useState(option.ticker)
 	const [position,    setPosition]    = useState(option.position)
@@ -165,24 +223,10 @@ const Dashboard = () => {
 	const [quote,       setQuote]       = useState(0)
 
 	const ref = useRef(null)
-	const canvas = useRef(null)
 	const requests = {
 		expirations: useRef(null),
 		chains: useRef(null),
 	}
-
-	useEffect(() => {
-		const {width, height} = canvas.current
-		if (canvas.current) {
-			const ctx = canvas.current.getContext("2d");
-			for (let i = 25; i < height; i += 25) {
-				ctx.fillRect(0, i, width, 1);
-			}
-			for (let i = 25; i < width; i += 25) {
-				ctx.fillRect(i, 0, 1, height);
-			}
-		}
-	}, [])
 
 	let min, max
 	if (size(expirations) > 0) {
@@ -508,8 +552,7 @@ const Dashboard = () => {
 				</em>
 			)}
 
-			<canvas onClick={(e) => console.log(e)} ref={canvas} width="1000" height="1000"></canvas>
-
+			<Graph 	quote={quote} />
 			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
 		</React.Fragment>
 	)
