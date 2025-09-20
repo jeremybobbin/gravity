@@ -292,7 +292,7 @@ const Dashboard = () => {
 
 	const [chain,       setChain]       = useState({})
 
-	const [quote,       setQuote]       = useState(0)
+	const [underlyingPrice, setUnderlyingPrice] = useState(0)
 	const [width,       setWidth]       = useState(window.innerWidth)
 	const [height,      setHeight]      = useState(window.innerHeight)
 
@@ -439,9 +439,9 @@ const Dashboard = () => {
 			.then(json)
 			.then(r => {
 				if (r[0]) {
-					setQuote(r[0].price)
+					setUnderlyingPrice(r[0].price)
 				} else if (r[1]) {
-					setQuote(r[1].price)
+					setUnderlyingPrice(r[1].price)
 				}
 			})
 	}, [type, ticker])
@@ -516,7 +516,7 @@ const Dashboard = () => {
 							setTicker(v)
 						}}
 					/>
-					<span class="input-group-text" id="basic-addon2">${(quote/1000).toFixed(2)}</span>
+					<span class="input-group-text" id="basic-addon2">${(underlyingPrice/1000).toFixed(2)}</span>
 				</div>
 
 				<List
@@ -547,7 +547,7 @@ const Dashboard = () => {
 			<br />
 
 			<Graph
-				price={quote}
+				price={underlyingPrice}
 				width={Math.min(width-16, height)}
 				height={Math.min(width-16, height)}
 				strike={strike}
