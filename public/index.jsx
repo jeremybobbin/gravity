@@ -155,6 +155,116 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
+const Leg = ({expiration, expirations, type, strike, position, setType, setStrike, setPosition}) => {
+	let min, max
+	if (size(expirations) > 0) {
+		[min, max] = range(expirations)
+	}
+
+	if (expiration === null && !isNaN(min)) {
+		setExpiration(min)
+	}
+
+	// <form onSubmit={e => e.preventDefault()} >
+	return (
+		<React.Fragment>
+			<fieldset>
+				<div className="form-check">
+					<label
+						className="form-check-label"
+						htmlFor="short"
+					>
+						<input
+							className="form-check-input"
+							id="short"
+							name="direction"
+							type="radio"
+							value="short"
+							checked={!position}
+							onChange={() => setPosition(false)}
+							onClick={() => setPosition(false)}
+							required
+						/>
+						Short
+					</label>
+				</div>
+
+				<div className="form-check">
+					<label
+						className="form-check-label"
+						htmlFor="long"
+					>
+						<input
+							className="form-check-input"
+							id="long"
+							name="direction"
+							type="radio"
+							value="long"
+							checked={position}
+							onChange={() => setPosition(true)}
+							onClick={() => setPosition(true)}
+						/>
+						Long
+					</label>
+				</div>
+			</fieldset>
+
+			<fieldset>
+				<div className="form-check">
+					<label
+						className="form-check-label"
+						htmlFor="put"
+					>
+						<input
+							className="form-check-input"
+							id="put"
+							name="type"
+							value="put"
+							type="radio"
+							checked={!type}
+							onClick={() => setType(false)}
+							onChange={() => setType(false)}
+						/>
+						Put (right to sell)
+					</label>
+				</div>
+				<div className="form-check">
+					<label
+						className="form-check-label"
+						htmlFor="call"
+					>
+						<input
+							className="form-check-input"
+							id="call"
+							name="type"
+							value="call"
+							type="radio"
+							checked={type}
+							onClick={() => setType(true)}
+							onChange={() => setType(true)}
+						/>
+						Call (right to buy)
+					</label>
+				</div>
+			</fieldset>
+
+			<input
+				type="date"
+				id="start"
+				name="trip-start"
+				className="form-control mb-3"
+				value={fmt(expiration)}
+				onChange={(e) => {
+					const n = Date.parse(e.target.value)
+					setExpiration(new Date(n))
+				}}
+				min={fmt(min)}
+				max={fmt(max)}
+			/>
+		</React.Fragment>
+	)
+}
+
 let option
 try {
 	option = Option.parse(Hash.get())
@@ -190,15 +300,6 @@ const Dashboard = () => {
 	const requests = {
 		expirations: useRef(null),
 		chains: useRef(null),
-	}
-
-	let min, max
-	if (size(expirations) > 0) {
-		[min, max] = range(expirations)
-	}
-
-	if (expiration === null && !isNaN(min)) {
-		setExpiration(min)
 	}
 
 	const resize = useCallback((e) => (
@@ -422,98 +523,16 @@ const Dashboard = () => {
 					id="tickers"
 					items={tickers}
 				/>
-				<fieldset>
-					<div className="form-check">
-						<label
-							className="form-check-label"
-							htmlFor="short"
-						>
-							<input
-								className="form-check-input"
-								id="short"
-								name="direction"
-								type="radio"
-								value="short"
-								checked={!position}
-								onChange={() => setPosition(false)}
-								onClick={() => setPosition(false)}
-								required
-							/>
-							Short
-						</label>
-					</div>
 
-					<div className="form-check">
-						<label
-							className="form-check-label"
-							htmlFor="long"
-						>
-							<input
-								className="form-check-input"
-								id="long"
-								name="direction"
-								type="radio"
-								value="long"
-								checked={position}
-								onChange={() => setPosition(true)}
-								onClick={() => setPosition(true)}
-							/>
-							Long
-						</label>
-					</div>
-				</fieldset>
-
-				<fieldset>
-					<div className="form-check">
-						<label
-							className="form-check-label"
-							htmlFor="put"
-						>
-							<input
-								className="form-check-input"
-								id="put"
-								name="type"
-								value="put"
-								type="radio"
-								checked={!type}
-								onClick={() => setType(false)}
-								onChange={() => setType(false)}
-							/>
-							Put (right to sell)
-						</label>
-					</div>
-					<div className="form-check">
-						<label
-							className="form-check-label"
-							htmlFor="call"
-						>
-							<input
-								className="form-check-input"
-								id="call"
-								name="type"
-								value="call"
-								type="radio"
-								checked={type}
-								onClick={() => setType(true)}
-								onChange={() => setType(true)}
-							/>
-							Call (right to buy)
-						</label>
-					</div>
-				</fieldset>
-
-				<input
-					type="date"
-					id="start"
-					name="trip-start"
-					className="form-control mb-3"
-					value={fmt(expiration)}
-					onChange={(e) => {
-						const n = Date.parse(e.target.value)
-						setExpiration(new Date(n))
-					}}
-					min={fmt(min)}
-					max={fmt(max)}
+				<Leg
+					expiration={expiration}
+					expirations={expirations}
+					position={position}
+					setPosition={setPosition}
+					type={type}
+					strike={strike}
+					setType={setType}
+					setStrike={setStrike}
 				/>
 			</form>
 
