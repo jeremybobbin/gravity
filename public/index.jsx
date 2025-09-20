@@ -280,21 +280,18 @@ try {
 }
 
 const Dashboard = () => {
-	const [ticker,      setTicker]      = useState(option.ticker)
-	const [position,    setPosition]    = useState(option.position)
-	const [type,        setType]        = useState(option.type)
-	const [expiration,  setExpiration]  = useState(option.expiration)
-	const [strike,      setStrike]      = useState(option.strike)
-
-	const [tickers,     setTickers]     = useState({})
-	const [expirations, setExpirations] = useState(null)
-	const [fetching,    setFetching]    = useState(false)
-
-	const [chain,       setChain]       = useState({})
-
+	const [ticker,          setTicker]          = useState(option.ticker)
+	const [position,        setPosition]        = useState(option.position)
+	const [type,            setType]            = useState(option.type)
+	const [expiration,      setExpiration]      = useState(option.expiration)
+	const [strike,          setStrike]          = useState(option.strike)
+	const [tickers,         setTickers]         = useState({})
+	const [expirations,     setExpirations]     = useState(null)
+	const [fetching,        setFetching]        = useState(false)
+	const [chain,           setChain]           = useState({})
 	const [underlyingPrice, setUnderlyingPrice] = useState(0)
-	const [width,       setWidth]       = useState(window.innerWidth)
-	const [height,      setHeight]      = useState(window.innerHeight)
+	const [width,           setWidth]           = useState(window.innerWidth)
+	const [height,          setHeight]          = useState(window.innerHeight)
 
 	const ref = useRef(null)
 	const requests = {
