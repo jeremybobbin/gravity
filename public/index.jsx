@@ -1,4 +1,4 @@
-import React, {StrictMode, useState, useEffect, useRef, useCallback} from 'react'
+import React, {StrictMode, useState, useEffect, useRef, useCallback, useReducer} from 'react'
 import ReactDOM from 'react-dom/client'
 
 import Graph from './graph'
@@ -292,6 +292,18 @@ const Dashboard = () => {
 	const [underlyingPrice, setUnderlyingPrice] = useState(0)
 	const [width,           setWidth]           = useState(window.innerWidth)
 	const [height,          setHeight]          = useState(window.innerHeight)
+
+	const [legs, dispatch] = useReducer((legs, {i, ...rest}) => {
+		return [
+			...legs.slice(0, i),
+			{
+				...legs[i],
+				...rest
+			}
+			...(i+1 < legs.length ? legs.slice(i+1) : null),
+		];
+	}, []);
+
 
 	const ref = useRef(null)
 	const requests = {
