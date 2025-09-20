@@ -131,7 +131,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		ch := make(chan options.Option)
 		go func() {
 			t := time.Now()
-			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*21), t.Add(time.Hour*24*21), options.Expiration, false, 1000)
+			err := polygon.Options(client, ctx, ch, ticker, contract, 0, 0, t.Add(-time.Hour*24*28), t.Add(time.Hour*24*28), options.Expiration, false, 1000)
 			if err != nil {
 				log.Println("fetch options error:", err)
 			}

@@ -5,12 +5,30 @@ import Graph from './graph'
 
 import * as Option from './option'
 
-export function size(object) {
+function size(object) {
 	let n = 0
 	for (let k in object) {
 		n++
 	}
 	return n
+}
+
+function call({ strike, contract, underlying }) {
+	if (!contract) {
+		contract = 0
+	}
+	const n = underlying - strike
+	console.log("contract", contract)
+	return Math.max(n, -contract)
+}
+
+function put({ strike, contract, underlying }) {
+	if (!contract) {
+		contract = 0
+	}
+	const n = strike - underlying
+	console.log("contract", contract)
+	return Math.max(n, -contract)
 }
 
 function fmt(date) {
@@ -507,8 +525,17 @@ const Dashboard = () => {
 					for ${(chain[strike][position ? 1 : 0].price/1000.).toFixed(2)}
 				</em>
 			)}
+			<br />
 
-			<Graph 	quote={quote} width={Math.min(width-16, height)} height={Math.min(width-16, height)} />
+			<Graph
+				price={quote}
+				width={Math.min(width-16, height)}
+				height={Math.min(width-16, height)}
+				strike={strike}
+				contract={(strike && chain[strike] && chain[strike][position ? 1 : 0]) ? chain[strike][position ? 1 : 0].price : null }
+				position={position}
+				fn={type ? call : put}
+			/>
 			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
 		</React.Fragment>
 	)
