@@ -110,11 +110,11 @@ function Table({chain, expiration, setStrike}) {
 
 		rows[i++] = (
 			<tr onClick={(e) => (e.preventDefault(), setStrike(strike))} key={strike}>
-				<td>                 <a href="#"> ${(strike/1000.).toFixed(2)}          </a>            </td>
-				<td> { orders[0] ? ( <a href="#"> ${(orders[0].price/1000.).toFixed(2)} </a> ) : null } </td>
-				<td> { orders[1] ? ( <a href="#"> ${(orders[1].price/1000.).toFixed(2)} </a> ) : null } </td>
-				<td> { orders[2] ? ( <a href="#"> ${(orders[2].price/1000.).toFixed(2)} </a> ) : null } </td>
-				<td> { orders[3] ? ( <a href="#"> ${(orders[3].price/1000.).toFixed(2)} </a> ) : null } </td>
+				<td> <a href="#">    ${(strike/1000.).toFixed(2)}                </a> </td>
+				<td>  { orders[0] ? "$" + (orders[0].price/1000.).toFixed(2) : null } </td>
+				<td>  { orders[1] ? "$" + (orders[1].price/1000.).toFixed(2) : null } </td>
+				<td>  { orders[2] ? "$" + (orders[2].price/1000.).toFixed(2) : null } </td>
+				<td>  { orders[3] ? "$" + (orders[3].price/1000.).toFixed(2) : null } </td>
 			</tr>
 		)
 	}
@@ -233,10 +233,7 @@ try {
 
 const Dashboard = () => {
 	const [ticker,          setTicker]          = useState(option.ticker)
-	const [position,        setPosition]        = useState(option.position)
-	const [type,            setType]            = useState(option.type)
 	const [expiration,      setExpiration]      = useState(option.expiration)
-	const [strike,          setStrike]          = useState(option.strike)
 	const [tickers,         setTickers]         = useState({})
 	const [expirations,     setExpirations]     = useState(null)
 	const [fetching,        setFetching]        = useState(false)
@@ -246,15 +243,21 @@ const Dashboard = () => {
 	const [height,          setHeight]          = useState(window.innerHeight)
 
 	const [legs, dispatch] = useReducer((legs, {i, ...rest}) => {
-		return [
+		const a = [
 			...legs.slice(0, i),
 			{
 				...legs[i],
 				...rest
 			},
-			...(i+1 < legs.length ? legs.slice(i+1) : null),
+			...(i+1 < legs.length ? legs.slice(i+1) : []),
 		];
-	}, []);
+		console.log("returnign", a)
+		return a
+	}, [{
+		position: true,
+		type: true,
+		strike: 0,
+	}]);
 
 	const ref = useRef(null)
 	const requests = {
@@ -304,7 +307,7 @@ const Dashboard = () => {
 		if (s !== Hash.get()) {
 			Hash.set(s)
 		}
-	}, [ticker, legs, strike, expiration])
+	}, [ticker, legs, expiration])
 
 
 	useEffect(() => {
@@ -405,13 +408,14 @@ const Dashboard = () => {
 			}
 		}
 
-	}, [type, ticker])
+	}, [ticker])
 
 	useEffect(() => {
-		if (!ticker || ticker !== "") {
+		console.log(`LOG /nbbo/${ticker}`)
+		if (!ticker || ticker === "") {
 			return
 		}
-		console.log(`/nbbo/${ticker}`)
+
 		fetch(`/nbbo/${ticker}`)
 			.then(json)
 			.then(r => {
@@ -421,7 +425,7 @@ const Dashboard = () => {
 					setUnderlyingPrice(r[1].price)
 				}
 			})
-	}, [type, ticker])
+	}, [ticker])
 
 	useEffect(() => {
 		if (expirations === null || size(expirations) <= 0) {
@@ -468,7 +472,7 @@ const Dashboard = () => {
 
 		r.current.send()
 		setFetching(true)
-	}, [type, ticker, expiration, expirations])
+	}, [ticker, expiration, expirations])
 
 	return (
 		<React.Fragment>
@@ -504,35 +508,24 @@ const Dashboard = () => {
 				<Leg
 					expiration={expiration}
 					expirations={expirations}
-					position={position}
-					setPosition={setPosition}
-					type={type}
-					strike={strike}
-					setType={setType}
-					setStrike={setStrike}
+					type={legs[0].type}
+					strike={legs[0].strike}
+					position={legs[0].position}
+					setType={(type) =>         dispatch({ i: 0, type     })}
+					setStrike={(strike) =>     dispatch({ i: 0, strike   })}
+					setPosition={(position) => dispatch({ i: 0, position })}
 				/>
 			</form>
-
-			{(strike === 0 || !(strike in chain && chain[strike][position ? 1 : 0] !== null)) ? null : (
-				<em>
-					{position ? "long" : "short"  }            {" "}
-					{type     ? "call" : "put"  }            {" "}
-					on {ticker} at ${(strike/1000.).toFixed(2)} {" "}
-					for ${(chain[strike][position ? 1 : 0].price/1000.).toFixed(2)}
-				</em>
-			)}
-			<br />
 
 			<Graph
 				price={underlyingPrice}
 				width={Math.min(width-16, height)}
 				height={Math.min(width-16, height)}
-				strike={strike}
-				contract={(strike && chain[strike] && chain[strike][position ? 1 : 0]) ? chain[strike][position ? 1 : 0].price : null }
-				position={position}
-				fn={type ? call : put}
+				chain={chain}
+				legs={legs}
+				fn={legs[0].type ? call : put}
 			/>
-			<Table chain={chain} expiration={expiration} setStrike={setStrike} />
+			<Table chain={chain} expiration={expiration} setStrike={(strike) => dispatch({ i: 0, strike })} />
 		</React.Fragment>
 	)
 }
