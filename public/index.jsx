@@ -1,7 +1,7 @@
 import React, {StrictMode, useState, useEffect, useRef, useCallback, useReducer} from 'react'
 import ReactDOM from 'react-dom/client'
 
-import Graph from './graph'
+import { Graph, call, put } from './graph'
 
 import * as Option from './option'
 
@@ -11,23 +11,6 @@ function size(object) {
 		n++
 	}
 	return n
-}
-
-function call({ strike, contract, underlying }) {
-	if (!contract) {
-		contract = 0
-	}
-	const n = underlying - strike
-	return Math.max(n, -contract)
-}
-
-
-function put({ strike, contract, underlying }) {
-	if (!contract) {
-		contract = 0
-	}
-	const n = strike - underlying
-	return Math.max(n, -contract)
 }
 
 function fmt(date) {

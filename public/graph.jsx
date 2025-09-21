@@ -1,6 +1,25 @@
 import React, {StrictMode, useState, useEffect, useRef, useCallback} from 'react'
 import ReactDOM from 'react-dom/client'
 
+export function call({ strike, contract, underlying }) {
+	if (!contract) {
+		contract = 0
+	}
+	const n = underlying - strike
+	return Math.max(n, -contract)
+}
+
+
+export function put({ strike, contract, underlying }) {
+	if (!contract) {
+		contract = 0
+	}
+	const n = strike - underlying
+	return Math.max(n, -contract)
+}
+
+
+
 function numbers(canvas, price, width, height) {
 	const ctx = canvas.getContext("2d");
 
@@ -59,7 +78,7 @@ function grid(canvas, width, height) {
 }
 
 
-export default function Graph({legs, chain, price, width, height, fn}) {
+export function Graph({legs, chain, price, width, height, fn}) {
 	const [x, setX] = useState(0)
 	const [y, setY] = useState(0)
 	const canvas    = useRef(null)
