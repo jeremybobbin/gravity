@@ -109,24 +109,13 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 	case "expirations":
 		key := req.URL.Path[len("/expirations/"):]
 		keys := strings.Split(key, "/")
-		if len(keys) < 2 {
+		if len(keys) < 1 {
 			return http.StatusBadRequest, nil, nil
 		}
 
 		var contract options.Type
 
-		switch keys[0] {
-		case "put":
-			contract = options.Put
-		case "call":
-			contract = options.Call
-		case "any":
-			contract = options.Any
-		default:
-			return http.StatusBadRequest, nil, nil
-		}
-
-		ticker := keys[1]
+		ticker := keys[0]
 
 		ch := make(chan options.Option)
 		go func() {
@@ -157,47 +146,40 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 	case "chains":
 		key := req.URL.Path[len("/chains/"):]
 		keys := strings.Split(key, "/")
-		if len(keys) < 3 {
+		if len(keys) < 2 {
 			return http.StatusBadRequest, nil, nil
 		}
-
-		var contract options.Type
 
 		ticker := keys[0]
 
-		switch keys[1] {
-		case "put":
-			contract = options.Put
-		case "call":
-			contract = options.Call
-		default:
-			return http.StatusBadRequest, nil, nil
-		}
-
-		day, err := time.Parse("2006-01-02", keys[2])
+		day, err := time.Parse("2006-01-02", keys[1])
 		if err != nil {
 			log.Println("parsing date", err)
 			return http.StatusBadRequest, nil, nil
 		}
 
-		ch := make(chan polygon.ChainsType)
+		calls := make(chan polygon.ChainsType)
+		puts := make(chan polygon.ChainsType)
+
+
+		m := make(map[currency.USD][4]*orders.Order)
+
+		var (
+			ok bool
+			slice [4]*orders.Order
+		)
 
 		go func() {
-			err := polygon.Chains(client, ctx, ch, ticker, contract, day, 0, false, 1000)
+			defer close(puts)
+
+			err := polygon.Chains(client, ctx, puts, ticker, options.Put, day, 0, false, 1000)
 			if err != nil {
 				log.Println("fetch chains error:", err)
 			}
-			close(ch)
 		}()
 
-		m := make(map[currency.USD][2]*orders.Order)
-		var ok bool
-		var slice [2]*orders.Order
-
-		for r := range ch {
-			if slice, ok = m[r.USD]; !ok {
-				m[r.USD] = slice
-			}
+		for r := range puts {
+			slice = m[r.USD]
 
 			for i := 0; i < 2; i++ {
 				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
@@ -207,6 +189,30 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			}
 			m[r.USD] = slice
 		}
+
+		go func() {
+			defer close(calls)
+
+			err := polygon.Chains(client, ctx, calls, ticker, options.Call, day, 0, false, 1000)
+			if err != nil {
+				log.Println("fetch chains error:", err)
+			}
+		}()
+
+		for r := range calls {
+			if slice, ok = m[r.USD]; !ok {
+				m[r.USD] = slice
+			}
+
+			for i := 0; i < 2; i++ {
+				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
+					slice[i+2] = new(orders.Order)
+					*slice[i+2] = r.Orders[i]
+				}
+			}
+			m[r.USD] = slice
+		}
+
 
 		buf, err := json.Marshal(m)
 		if err != nil {

@@ -18,16 +18,15 @@ function call({ strike, contract, underlying }) {
 		contract = 0
 	}
 	const n = underlying - strike
-	console.log("contract", contract)
 	return Math.max(n, -contract)
 }
+
 
 function put({ strike, contract, underlying }) {
 	if (!contract) {
 		contract = 0
 	}
 	const n = strike - underlying
-	console.log("contract", contract)
 	return Math.max(n, -contract)
 }
 
@@ -114,6 +113,8 @@ function Table({chain, expiration, setStrike}) {
 				<td>                 <a href="#"> ${(strike/1000.).toFixed(2)}          </a>            </td>
 				<td> { orders[0] ? ( <a href="#"> ${(orders[0].price/1000.).toFixed(2)} </a> ) : null } </td>
 				<td> { orders[1] ? ( <a href="#"> ${(orders[1].price/1000.).toFixed(2)} </a> ) : null } </td>
+				<td> { orders[2] ? ( <a href="#"> ${(orders[2].price/1000.).toFixed(2)} </a> ) : null } </td>
+				<td> { orders[3] ? ( <a href="#"> ${(orders[3].price/1000.).toFixed(2)} </a> ) : null } </td>
 			</tr>
 		)
 	}
@@ -124,8 +125,10 @@ function Table({chain, expiration, setStrike}) {
 			<thead>
 				<tr>
 					<th>Strike</th>
-					<th>Bid</th>
-					<th>Ask</th>
+					<th>Put Bid</th>
+					<th>Put Ask</th>
+					<th>Call Bid</th>
+					<th>Call Ask</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -168,85 +171,34 @@ const Leg = ({expiration, expirations, type, strike, position, setType, setStrik
 	// <form onSubmit={e => e.preventDefault()} >
 	return (
 		<React.Fragment>
-			<fieldset>
-				<div className="form-check">
-					<label
-						className="form-check-label"
-						htmlFor="short"
-					>
-						<input
-							className="form-check-input"
-							id="short"
-							name="direction"
-							type="radio"
-							value="short"
-							checked={!position}
-							onChange={() => setPosition(false)}
-							onClick={() => setPosition(false)}
-							required
-						/>
-						Short
-					</label>
-				</div>
-
-				<div className="form-check">
-					<label
-						className="form-check-label"
-						htmlFor="long"
-					>
-						<input
-							className="form-check-input"
-							id="long"
-							name="direction"
-							type="radio"
-							value="long"
-							checked={position}
-							onChange={() => setPosition(true)}
-							onClick={() => setPosition(true)}
-						/>
-						Long
-					</label>
-				</div>
-			</fieldset>
-
-			<fieldset>
-				<div className="form-check">
-					<label
-						className="form-check-label"
-						htmlFor="put"
-					>
-						<input
-							className="form-check-input"
-							id="put"
-							name="type"
-							value="put"
-							type="radio"
-							checked={!type}
-							onClick={() => setType(false)}
-							onChange={() => setType(false)}
-						/>
-						Put (right to sell)
-					</label>
-				</div>
-				<div className="form-check">
-					<label
-						className="form-check-label"
-						htmlFor="call"
-					>
-						<input
-							className="form-check-input"
-							id="call"
-							name="type"
-							value="call"
-							type="radio"
-							checked={type}
-							onClick={() => setType(true)}
-							onChange={() => setType(true)}
-						/>
-						Call (right to buy)
-					</label>
-				</div>
-			</fieldset>
+			<label
+				className="form-check-label me-2 me-2"
+				htmlFor="position"
+			>
+				<button
+					className={"btn btn-" + (position ? "success" : "danger" )}
+					type="button"
+					id="position"
+					checked={position}
+					onClick={(e) => setPosition(!position)}
+				>
+					{position ? "LONG" : "SHORT"}
+				</button>
+			</label>
+			<label
+				className="form-check-label  me-2 mb-2"
+				htmlFor="type"
+			>
+				<button
+					className={"btn btn-" + (type ? "success" : "danger" )}
+					type="button"
+					id="type"
+					checked={type}
+					onClick={(e) => setType(!type)}
+				>
+					{type ? "CALL" : "PUT"}
+				</button>
+			</label>
 
 			<input
 				type="date"
@@ -271,7 +223,7 @@ try {
 } catch (e) {
 	option = {
 		ticker: "",
-		position: null,
+		position: true,
 		type: true,
 		expiration: null,
 		strike: 0,
@@ -299,11 +251,10 @@ const Dashboard = () => {
 			{
 				...legs[i],
 				...rest
-			}
+			},
 			...(i+1 < legs.length ? legs.slice(i+1) : null),
 		];
 	}, []);
-
 
 	const ref = useRef(null)
 	const requests = {
@@ -315,6 +266,15 @@ const Dashboard = () => {
 		setWidth(e.target.innerWidth),
 		setHeight(e.target.innerHeight)
 	), [setWidth, setHeight])
+
+	let min, max
+	if (size(expirations) > 0) {
+		[min, max] = range(expirations)
+	}
+
+	if (expiration === null && !isNaN(min)) {
+		setExpiration(min)
+	}
 
 	useEffect(() => {
 		window.addEventListener('resize', resize);
@@ -335,11 +295,16 @@ const Dashboard = () => {
 	}, [])
 
 	useEffect(() => {
+		if (legs.length <= 0) {
+			return
+		}
+
+		const { type, position, strike } = legs[0]
 		const s = Option.string({ticker, expiration, type, position, strike})
 		if (s !== Hash.get()) {
 			Hash.set(s)
 		}
-	}, [ticker, type, position, strike, expiration])
+	}, [ticker, legs, strike, expiration])
 
 
 	useEffect(() => {
@@ -397,7 +362,7 @@ const Dashboard = () => {
 			const promise = new Promise((resolve, reject) => {
 				r.current = new XMLHttpRequest()
 
-				r.current.open("GET", `/expirations/${type ? "call" : "put" }/${ticker}`, true)
+				r.current.open("GET", `/expirations/${ticker}`, true)
 				r.current.onreadystatechange = function(e) {
 					switch (r.current.readyState) {
 					case 4: break
@@ -443,6 +408,9 @@ const Dashboard = () => {
 	}, [type, ticker])
 
 	useEffect(() => {
+		if (!ticker || ticker !== "") {
+			return
+		}
 		console.log(`/nbbo/${ticker}`)
 		fetch(`/nbbo/${ticker}`)
 			.then(json)
@@ -476,7 +444,7 @@ const Dashboard = () => {
 
 		r.current = new XMLHttpRequest()
 
-		r.current.open("GET", `/chains/${ticker}/${type ? "call" : "put" }/${fmt(expiration)}`, true)
+		r.current.open("GET", `/chains/${ticker}/${fmt(expiration)}`, true)
 
 		r.current.onreadystatechange = function(e) {
 			switch (r.current.readyState) {
