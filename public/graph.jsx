@@ -172,7 +172,6 @@ export function Graph({legs, chain, price, width, height, fn}) {
 			<canvas
 				onMouseMove={(e) => {
 					const q = ((e.offsetX/width)*price*2)
-					console.log("setting x", e.offsetX, width, legs[0])
 					setX((q/1000).toFixed(2))
 					setY((((height/2)-e.offsetY)/height)*200)
 				}}

@@ -141,15 +141,7 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
-const Leg = ({expiration, expirations, type, strike, position, setType, setStrike, setPosition}) => {
-	let min, max
-	if (size(expirations) > 0) {
-		[min, max] = range(expirations)
-	}
-
-	if (expiration === null && !isNaN(min)) {
-		setExpiration(min)
-	}
+function Leg({type, strike, position, setType, setStrike, setPosition}) {
 
 	// <form onSubmit={e => e.preventDefault()} >
 	return (
@@ -162,7 +154,6 @@ const Leg = ({expiration, expirations, type, strike, position, setType, setStrik
 					className={"btn btn-" + (position ? "success" : "danger" )}
 					type="button"
 					id="position"
-					checked={position}
 					onClick={(e) => setPosition(!position)}
 				>
 					{position ? "LONG" : "SHORT"}
@@ -176,26 +167,14 @@ const Leg = ({expiration, expirations, type, strike, position, setType, setStrik
 					className={"btn btn-" + (type ? "success" : "danger" )}
 					type="button"
 					id="type"
-					checked={type}
 					onClick={(e) => setType(!type)}
 				>
 					{type ? "CALL" : "PUT"}
 				</button>
 			</label>
 
-			<input
-				type="date"
-				id="start"
-				name="trip-start"
-				className="form-control mb-3"
-				value={fmt(expiration)}
-				onChange={(e) => {
-					const n = Date.parse(e.target.value)
-					setExpiration(new Date(n))
-				}}
-				min={fmt(min)}
-				max={fmt(max)}
-			/>
+			<em className="me-2" >${(strike/1000.).toFixed(2)}</em>
+
 		</React.Fragment>
 	)
 }
@@ -226,16 +205,32 @@ const Dashboard = () => {
 	const [height,          setHeight]          = useState(window.innerHeight)
 
 	const [legs, dispatch] = useReducer((legs, {i, ...rest}) => {
-		const a = [
-			...legs.slice(0, i),
-			{
-				...legs[i],
-				...rest
-			},
-			...(i+1 < legs.length ? legs.slice(i+1) : []),
-		];
-		console.log("returnign", a)
-		return a
+		switch (i) {
+		case Infinity:
+			return [
+				...legs,
+				{
+					position: true,
+					type: true,
+					strike: 0,
+					...rest
+				}
+			]
+
+		case -1:
+			return [
+				...legs.slice(0, legs.length-1),
+			]
+		default:
+			return [
+				...legs.slice(0, i),
+				{
+					...legs[i],
+					...rest
+				},
+				...(i+1 < legs.length ? legs.slice(i+1) : []),
+			];
+		}
 	}, [{
 		position: true,
 		type: true,
@@ -267,6 +262,7 @@ const Dashboard = () => {
 		return window.removeEventListener.bind(window, 'resize', resize)
 	}, [resize]);
 
+	// browser hash
 	useEffect(() => {
 		const fn = (event) => {
 			try {
@@ -293,6 +289,7 @@ const Dashboard = () => {
 	}, [ticker, legs, expiration])
 
 
+	// get all tickers
 	useEffect(() => {
 		const r = new XMLHttpRequest()
 		r.open("GET", "/tickers", true)
@@ -328,6 +325,7 @@ const Dashboard = () => {
 		r.send()
 	}, [])
 
+	// strike dates
 	useEffect(() => {
 		if (expiration !== null && expirations !== null)  {
 			setExpiration(null)
@@ -393,6 +391,7 @@ const Dashboard = () => {
 
 	}, [ticker])
 
+	// nbbo
 	useEffect(() => {
 		console.log(`LOG /nbbo/${ticker}`)
 		if (!ticker || ticker === "") {
@@ -410,6 +409,7 @@ const Dashboard = () => {
 			})
 	}, [ticker])
 
+	// fetching chains
 	useEffect(() => {
 		if (expirations === null || size(expirations) <= 0) {
 			return
@@ -488,16 +488,54 @@ const Dashboard = () => {
 					items={tickers}
 				/>
 
-				<Leg
-					expiration={expiration}
-					expirations={expirations}
-					type={legs[0].type}
-					strike={legs[0].strike}
-					position={legs[0].position}
-					setType={(type) =>         dispatch({ i: 0, type     })}
-					setStrike={(strike) =>     dispatch({ i: 0, strike   })}
-					setPosition={(position) => dispatch({ i: 0, position })}
+				<input
+					type="date"
+					id="start"
+					name="trip-start"
+					className="form-control mb-3"
+					value={fmt(expiration)}
+					onChange={(e) => {
+						const n = Date.parse(e.target.value)
+						setExpiration(new Date(n))
+					}}
+					min={fmt(min)}
+					max={fmt(max)}
 				/>
+
+				<button
+					className="btn btn-primary me-2 mb-2"
+					type="button"
+					id="add"
+					onClick={(e) => dispatch({ i: Infinity })}
+				>
+					+
+				</button>
+
+				<button
+					className="btn btn-primary me-2 mb-2"
+					type="button"
+					id="subtract"
+					disabled={legs.length <= 1}
+					onClick={(e) => dispatch({ i: -1 })}
+				>
+					-
+				</button>
+
+				<br />
+
+				{ legs.map((leg, i) => (
+					<React.Fragment>
+						<Leg
+							type={leg.type}
+							strike={leg.strike}
+							position={leg.position}
+							setType={(type) =>         dispatch({ i: 0, type     })}
+							setStrike={(strike) =>     dispatch({ i: 0, strike   })}
+							setPosition={(position) => dispatch({ i: 0, position })}
+						/>
+						<br />
+					</React.Fragment>
+				)) }
 			</form>
 
 			<Graph
