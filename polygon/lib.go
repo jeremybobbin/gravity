@@ -661,7 +661,7 @@ func Chains(c *Client, ctx context.Context, ch chan ChainsType, symbol string, k
 	opts := make(chan options.Option)
 
 	go func() {
-		if err := Options(c, ctx, opts, symbol, kind, 0, 0, start, start.Add(time.Hour*24), options.Strike, false, 100); err != nil {
+		if err := Options(c, ctx, opts, symbol, kind, 0, 0, start, start.Add(time.Hour*24), options.Strike, false, 1000); err != nil {
 			cancel(fmt.Errorf("failed to fetch options: %w", err))
 		}
 
@@ -692,6 +692,7 @@ func Chains(c *Client, ctx context.Context, ch chan ChainsType, symbol string, k
 	}
 
 	wg.Wait()
+
 	// since we're out of the "opts" loop, we know opts is closed, which means err was set.
 	if err := context.Cause(ctx); err != nil {
 		return err
