@@ -175,9 +175,11 @@ function Leg({type, strike, position, setType, setStrike, setPosition, selected,
 				</button>
 			</label>
 
-			<input inputmode="decimal" value={(strike/1000.).toFixed(2)} />
-			{/*<em className="me-2" >$</em>*/}
-
+			<input
+				inputmode="decimal"
+				value={(strike/1000.).toFixed(2)}
+				className="me-auto"
+			/>
 		</div>
 	)
 }
@@ -222,7 +224,8 @@ const Dashboard = () => {
 			]
 		case -1:
 			return [
-				...legs.slice(0, legs.length-1),
+				...legs.slice(0, selected),
+				...legs.slice(selected+1, legs.length),
 			]
 		default:
 			return [
@@ -538,9 +541,9 @@ const Dashboard = () => {
 							type={leg.type}
 							strike={leg.strike}
 							position={leg.position}
-							setType={(type) =>         dispatch({ i: 0, type     })}
-							setStrike={(strike) =>     dispatch({ i: 0, strike   })}
-							setPosition={(position) => dispatch({ i: 0, position })}
+							setType={(type) =>         dispatch({ i, type     })}
+							setStrike={(strike) =>     dispatch({ i, strike   })}
+							setPosition={(position) => dispatch({ i, position })}
 							onClick={setSelected.bind(null, i)}
 						/>
 					</React.Fragment>
@@ -552,6 +555,7 @@ const Dashboard = () => {
 				width={Math.min(width-16, height)}
 				height={Math.min(width-16, height)}
 				chain={chain}
+				selected={selected}
 				legs={legs}
 				fn={legs[selected].type ? call : put}
 			/>
