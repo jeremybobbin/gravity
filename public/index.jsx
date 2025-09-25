@@ -141,17 +141,19 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
-function Leg({type, strike, position, setType, setStrike, setPosition}) {
-
+function Leg({type, strike, position, setType, setStrike, setPosition, selected, onClick}) {
 	// <form onSubmit={e => e.preventDefault()} >
 	return (
-		<React.Fragment>
+		<div
+			onClick={onClick}
+			className={"py-1 " + (selected ? "bg-primary" : "")}
+		>
 			<label
-				className="form-check-label me-2 me-2"
+				className="form-check-label"
 				htmlFor="position"
 			>
 				<button
-					className={"btn btn-" + (position ? "success" : "danger" )}
+					className={"me-1 btn btn-" + (position ? "success" : "danger" )}
 					type="button"
 					id="position"
 					onClick={(e) => setPosition(!position)}
@@ -160,11 +162,11 @@ function Leg({type, strike, position, setType, setStrike, setPosition}) {
 				</button>
 			</label>
 			<label
-				className="form-check-label  me-2 mb-2"
+				className="form-check-label"
 				htmlFor="type"
 			>
 				<button
-					className={"btn btn-" + (type ? "success" : "danger" )}
+					className={"me-1 btn btn-" + (type ? "success" : "danger" )}
 					type="button"
 					id="type"
 					onClick={(e) => setType(!type)}
@@ -173,9 +175,10 @@ function Leg({type, strike, position, setType, setStrike, setPosition}) {
 				</button>
 			</label>
 
-			<em className="me-2" >${(strike/1000.).toFixed(2)}</em>
+			<input inputmode="decimal" value={(strike/1000.).toFixed(2)} />
+			{/*<em className="me-2" >$</em>*/}
 
-		</React.Fragment>
+		</div>
 	)
 }
 
@@ -203,6 +206,7 @@ const Dashboard = () => {
 	const [underlyingPrice, setUnderlyingPrice] = useState(0)
 	const [width,           setWidth]           = useState(window.innerWidth)
 	const [height,          setHeight]          = useState(window.innerHeight)
+	const [selected,        setSelected]        = useState(0)
 
 	const [legs, dispatch] = useReducer((legs, {i, ...rest}) => {
 		switch (i) {
@@ -216,7 +220,6 @@ const Dashboard = () => {
 					...rest
 				}
 			]
-
 		case -1:
 			return [
 				...legs.slice(0, legs.length-1),
@@ -516,7 +519,12 @@ const Dashboard = () => {
 					type="button"
 					id="subtract"
 					disabled={legs.length <= 1}
-					onClick={(e) => dispatch({ i: -1 })}
+					onClick={(e) => {
+						if (selected >= legs.length-2) {
+							setSelected(legs.length-2)
+						}
+						dispatch({ i: -1 })
+					}}
 				>
 					-
 				</button>
@@ -526,14 +534,15 @@ const Dashboard = () => {
 				{ legs.map((leg, i) => (
 					<React.Fragment>
 						<Leg
+							selected={i == selected}
 							type={leg.type}
 							strike={leg.strike}
 							position={leg.position}
 							setType={(type) =>         dispatch({ i: 0, type     })}
 							setStrike={(strike) =>     dispatch({ i: 0, strike   })}
 							setPosition={(position) => dispatch({ i: 0, position })}
+							onClick={setSelected.bind(null, i)}
 						/>
-						<br />
 					</React.Fragment>
 				)) }
 			</form>
@@ -544,9 +553,9 @@ const Dashboard = () => {
 				height={Math.min(width-16, height)}
 				chain={chain}
 				legs={legs}
-				fn={legs[0].type ? call : put}
+				fn={legs[selected].type ? call : put}
 			/>
-			<Table chain={chain} expiration={expiration} setStrike={(strike) => dispatch({ i: 0, strike })} />
+			<Table chain={chain} expiration={expiration} setStrike={(strike) => dispatch({ i: selected, strike })} />
 		</React.Fragment>
 	)
 }
