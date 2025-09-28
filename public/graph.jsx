@@ -18,8 +18,6 @@ export function put({ strike, contract, underlying }) {
 	return Math.max(n, -contract)
 }
 
-
-
 function numbers(canvas, price, width, height) {
 	const ctx = canvas.getContext("2d");
 
@@ -33,15 +31,14 @@ function numbers(canvas, price, width, height) {
 
 	ctx.stroke()
 
-	return ((width, height) => {
-		const ctx = canvas.getContext("2d");
+	return ((ctx, width, height) => {
 		ctx.beginPath()
 		for (let i = 1; i < 12; i += 1) {
 			const n = (i/12)*width
 			ctx.clearRect(n+4, width/2+4, (1/12)*width-5, 1/12*width-5)
 		}
 		ctx.closePath()
-	}).bind(null, width, height)
+	}).bind(null, ctx, width, height)
 }
 
 function grid(canvas, width, height) {
@@ -136,36 +133,50 @@ export function Graph({legs, chain, price, width, height, selected, fn}) {
 			return
 		}
 
-		for (let j = 0; j < legs.length; j++) {
-			if (!legs[j].strike) {
+
+		const ctx = canvas.current.getContext("2d");
+
+		ctx.setLineDash([])
+		ctx.strokeStyle = 'green';
+		ctx.moveTo(0, 0)
+		ctx.beginPath()
+
+		for (let i = 0; i <= width; i += 1) {
+
+			const n = i
+			const underlying = (i/width)*2*price
+
+			let m = 0
+
+			for (let j = 0; j < legs.length; j++) {
+
+				const { strike } = legs[j]
+
+				if (!strike) {
+					continue
+				}
+
+				const net = fn({ strike, contract, underlying })
+				if (legs[j].position) {
+					m -= net
+				} else {
+					m += net
+				}
+
+			}
+
+			m = (height/2) + ((m/(2*price))*height)
+
+			if (n < 0 || n >= width || m < 0 || m >= height) {
 				continue
 			}
 
-			const ctx = canvas.current.getContext("2d");
-
-			ctx.setLineDash([])
-			ctx.strokeStyle = 'green';
-
-			ctx.beginPath()
-			for (let i = 0; i <= width; i += 1) {
-				const underlying = (i/width)*2*price
-				const { strike } = legs[j]
-				const net = fn({ strike, contract, underlying })
-				const n = (i/width)*width
-				let m
-				if (legs[j].position) {
-					m = (height/2)-((net/(2*price))*height)
-					ctx.lineTo(n, m)
-				} else {
-					m = (height/2)+((net/(2*price))*height)
-					ctx.lineTo(n, m)
-				}
-			}
-			ctx.stroke()
-			ctx.closePath()
-			ctx.strokeStyle = 'black';
-
+			ctx.lineTo(n, m)
 		}
+
+		ctx.stroke()
+		ctx.closePath()
+		ctx.strokeStyle = 'black';
 
 
 		const f = grid(canvas.current, width, height)

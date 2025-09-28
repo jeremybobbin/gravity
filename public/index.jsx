@@ -544,7 +544,10 @@ const Dashboard = () => {
 							setType={(type) =>         dispatch({ i, type     })}
 							setStrike={(strike) =>     dispatch({ i, strike   })}
 							setPosition={(position) => dispatch({ i, position })}
-							onClick={setSelected.bind(null, i)}
+							onClick={(e) => {
+								e.stopPropagation()
+								setSelected(i)
+							}}
 						/>
 					</React.Fragment>
 				)) }
