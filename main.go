@@ -162,11 +162,11 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		puts := make(chan polygon.ChainsType)
 
 
-		m := make(map[currency.USD][4]*orders.Order)
+		m := make(map[currency.USD][4]orders.Order)
 
 		var (
 			ok bool
-			slice [4]*orders.Order
+			slice [4]orders.Order
 		)
 
 		go func() {
@@ -183,8 +183,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 			for i := 0; i < 2; i++ {
 				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
-					slice[i] = new(orders.Order)
-					*slice[i] = r.Orders[i]
+					slice[i] = r.Orders[i]
 				}
 			}
 			m[r.USD] = slice
@@ -206,8 +205,7 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 
 			for i := 0; i < 2; i++ {
 				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
-					slice[i+2] = new(orders.Order)
-					*slice[i+2] = r.Orders[i]
+					slice[i+2] = r.Orders[i]
 				}
 			}
 			m[r.USD] = slice
