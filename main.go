@@ -19,8 +19,8 @@ import (
 	"polygon/orders"
 	"strconv"
 	"strings"
-	"time"
 	"sync"
+	"time"
 )
 
 var (
@@ -99,13 +99,12 @@ func GetMap(ctx context.Context, client *polygon.Client, ticker string, day time
 	calls := make(chan polygon.ChainsType)
 	puts := make(chan polygon.ChainsType)
 
-
 	m := make(map[currency.USD][4]orders.Order)
 
 	var (
-		ok bool
+		ok    bool
 		slice [4]orders.Order
-		err error
+		err   error
 	)
 
 	go func() {
@@ -168,7 +167,7 @@ type ChainResult struct {
 }
 
 var (
-	Lock = &sync.Mutex{}
+	Lock   = &sync.Mutex{}
 	Chains = make(map[TickerDate]chan ChainResult)
 )
 
@@ -236,16 +235,15 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			return http.StatusBadRequest, nil, nil
 		}
 
-
 		key := TickerDate{
 			string: ticker,
-			Time: day,
+			Time:   day,
 		}
 
 		Lock.Lock()
 		ch, ok := Chains[key]
 
-repeat:
+	repeat:
 
 		if !ok {
 			log.Println(key.string, key.Time)
@@ -258,15 +256,15 @@ repeat:
 
 				ctx, _ := context.WithTimeout(context.Background(), time.Minute*10)
 
-				m, err := GetMap(ctx, client, ticker, day);
-				if  err != nil {
+				m, err := GetMap(ctx, client, ticker, day)
+				if err != nil {
 					log.Println("error marshalling aggregation:")
 					return
 				}
 
-				var p ChainResult
-				p.buf, p.err = json.Marshal(m)
-				if p.err != nil {
+				var result ChainResult
+				result.buf, result.err = json.Marshal(m)
+				if result.err != nil {
 					log.Println("error marshalling aggregation:", err)
 					return
 				}
@@ -275,7 +273,7 @@ repeat:
 					select {
 					case <-ctx.Done():
 						return
-					case ch<-p:
+					case ch <- result:
 					}
 				}
 			}()
