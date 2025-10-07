@@ -5,8 +5,7 @@ export function call({ strike, contract, underlying }) {
 	if (!contract) {
 		contract = 0
 	}
-	const n = underlying - strike
-	return Math.max(n, -contract)
+	return Math.max(underlying - strike, -contract)
 }
 
 
@@ -14,8 +13,7 @@ export function put({ strike, contract, underlying }) {
 	if (!contract) {
 		contract = 0
 	}
-	const n = strike - underlying
-	return Math.max(n, -contract)
+	return Math.max(strike - underlying, -contract)
 }
 
 function numbers(canvas, price, width, height) {

@@ -534,18 +534,17 @@ const Dashboard = () => {
 
 				<br />
 
-				{ legs.map((leg, i) => (
+				{ legs.map(({strike, position, type}, i) => (
 					<React.Fragment>
 						<Leg
 							selected={i == selected}
-							type={leg.type}
-							strike={leg.strike}
-							position={leg.position}
+							type={type}
+							strike={strike}
+							position={position}
 							setType={(type) =>         dispatch({ i, type     })}
 							setStrike={(strike) =>     dispatch({ i, strike   })}
 							setPosition={(position) => dispatch({ i, position })}
 							onClick={(e) => {
-								e.stopPropagation()
 								setSelected(i)
 							}}
 						/>
