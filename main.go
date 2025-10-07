@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"sync"
 )
 
 var (
@@ -94,6 +95,83 @@ func FetchTickers(ctx context.Context, client *polygon.Client) {
 
 }
 
+func GetMap(ctx context.Context, client *polygon.Client, ticker string, day time.Time) (map[currency.USD][4]orders.Order, error) {
+	calls := make(chan polygon.ChainsType)
+	puts := make(chan polygon.ChainsType)
+
+
+	m := make(map[currency.USD][4]orders.Order)
+
+	var (
+		ok bool
+		slice [4]orders.Order
+		err error
+	)
+
+	go func() {
+		defer close(puts)
+
+		err = polygon.Chains(client, ctx, puts, ticker, options.Put, day, 0, false, 1000)
+		if err != nil {
+			log.Println("fetch chains error:", err)
+		}
+	}()
+
+	for r := range puts {
+		slice = m[r.USD]
+
+		for i := 0; i < 2; i++ {
+			if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
+				slice[i] = r.Orders[i]
+			}
+		}
+		m[r.USD] = slice
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	go func() {
+		defer close(calls)
+
+		err = polygon.Chains(client, ctx, calls, ticker, options.Call, day, 0, false, 1000)
+		if err != nil {
+			log.Println("fetch chains error:", err)
+		}
+	}()
+
+	for r := range calls {
+		if slice, ok = m[r.USD]; !ok {
+			m[r.USD] = slice
+		}
+
+		for i := 0; i < 2; i++ {
+			if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
+				slice[i+2] = r.Orders[i]
+			}
+		}
+		m[r.USD] = slice
+	}
+
+	return m, err
+}
+
+type TickerDate struct {
+	string
+	time.Time
+}
+
+type ChainResult struct {
+	buf []byte
+	err error
+}
+
+var (
+	Lock = &sync.Mutex{}
+	Chains = make(map[TickerDate]chan ChainResult)
+)
+
 func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polygon.Client) (code int, header http.Header, r io.ReadCloser) {
 	code = http.StatusOK
 
@@ -144,8 +222,8 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 		}
 		return
 	case "chains":
-		key := req.URL.Path[len("/chains/"):]
-		keys := strings.Split(key, "/")
+		path := req.URL.Path[len("/chains/"):]
+		keys := strings.Split(path, "/")
 		if len(keys) < 2 {
 			return http.StatusBadRequest, nil, nil
 		}
@@ -158,70 +236,70 @@ func handle(ctx context.Context, req *http.Request, conn net.Conn, client *polyg
 			return http.StatusBadRequest, nil, nil
 		}
 
-		calls := make(chan polygon.ChainsType)
-		puts := make(chan polygon.ChainsType)
 
-
-		m := make(map[currency.USD][4]orders.Order)
-
-		var (
-			ok bool
-			slice [4]orders.Order
-		)
-
-		go func() {
-			defer close(puts)
-
-			err := polygon.Chains(client, ctx, puts, ticker, options.Put, day, 0, false, 1000)
-			if err != nil {
-				log.Println("fetch chains error:", err)
-			}
-		}()
-
-		for r := range puts {
-			slice = m[r.USD]
-
-			for i := 0; i < 2; i++ {
-				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
-					slice[i] = r.Orders[i]
-				}
-			}
-			m[r.USD] = slice
+		key := TickerDate{
+			string: ticker,
+			Time: day,
 		}
 
-		go func() {
-			defer close(calls)
+		Lock.Lock()
+		ch, ok := Chains[key]
 
-			err := polygon.Chains(client, ctx, calls, ticker, options.Call, day, 0, false, 1000)
-			if err != nil {
-				log.Println("fetch chains error:", err)
-			}
-		}()
+repeat:
 
-		for r := range calls {
-			if slice, ok = m[r.USD]; !ok {
-				m[r.USD] = slice
-			}
+		if !ok {
+			log.Println(key.string, key.Time)
 
-			for i := 0; i < 2; i++ {
-				if r.Orders[i].Size != 0 && r.Orders[i].Price != 0 {
-					slice[i+2] = r.Orders[i]
+			ch = make(chan ChainResult)
+			Chains[key] = ch
+
+			go func() {
+				defer close(ch)
+
+				ctx, _ := context.WithTimeout(context.Background(), time.Minute*10)
+
+				m, err := GetMap(ctx, client, ticker, day);
+				if  err != nil {
+					log.Println("error marshalling aggregation:")
+					return
 				}
-			}
-			m[r.USD] = slice
+
+				var p ChainResult
+				p.buf, p.err = json.Marshal(m)
+				if p.err != nil {
+					log.Println("error marshalling aggregation:", err)
+					return
+				}
+
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case ch<-p:
+					}
+				}
+			}()
 		}
 
+		result, ok := <-ch
 
-		buf, err := json.Marshal(m)
-		if err != nil {
-			log.Println("error marshalling aggregation:", err)
+		if !ok {
+			goto repeat
+		}
+
+		Lock.Unlock()
+
+		if result.err != nil {
+			log.Println("chains error:", err)
 			return http.StatusInternalServerError, nil, nil
 		}
 
-		r = io.NopCloser(bytes.NewReader(buf))
 		header = http.Header{
 			"Content-Type": []string{"application/json"},
 		}
+
+		r = io.NopCloser(bytes.NewReader(result.buf))
+
 		return
 	case "nbbo":
 		key := req.URL.Path[len("/nbbo/"):]
