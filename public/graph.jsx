@@ -73,26 +73,21 @@ function grid(canvas, width, height) {
 }
 
 
-export function Graph({legs, chain, price, width, height, selected, fn}) {
+export function Graph({legs, chain, price, width, height, fn}) {
 	const [x, setX] = useState(0)
 	const [y, setY] = useState(0)
 	const canvas    = useRef(null)
 
-	let contract
-	if (legs && legs[selected] && chain && chain[legs[selected].strike]) {
-		contract = chain[legs[selected].strike][legs[selected].position ? 1 : 0].price
-	}
-
 	useEffect(() => {
-		if (!canvas || !canvas.current || !legs || !legs[selected] || !legs[selected].strike) {
+		if (!canvas || !canvas.current || !legs) {
 			return
 		}
 
 		const ctx = canvas.current.getContext("2d");
 
 		ctx.beginPath()
-		for (let i = 0; i < legs.length; i++) {
-			ctx.rect((legs[i].strike/(price*2))*width, 0, 2, width);
+		for (let strike in legs) {
+			ctx.rect((strike/(price*2))*width, 0, 2, width);
 		}
 		const old = ctx.fillStyle
 		ctx.fillStyle = 'blue';
@@ -101,11 +96,11 @@ export function Graph({legs, chain, price, width, height, selected, fn}) {
 		ctx.closePath()
 
 		return () => {
-			for (let i = 0; i < legs.length; i++) {
-				ctx.clearRect((legs[i].strike/(price*2))*width-1, 0, 4, height)
+			for (let strike in legs) {
+				ctx.clearRect((strike/(price*2))*width-1, 0, 4, height)
 			}
 		}
-	}, [legs, selected, width, height])
+	}, [legs, width, height])
 
 	useEffect(() => {
 		if (!canvas.current) {
@@ -115,10 +110,10 @@ export function Graph({legs, chain, price, width, height, selected, fn}) {
 		const f = grid(canvas.current, width, height)
 		const g = numbers(canvas.current, price, width, height)
 		return () => { f(); g() }
-	}, [width, height, price, legs, selected])
+	}, [width, height, price, legs])
 
 	useEffect(() => {
-		if (!canvas || !canvas.current || !legs || !legs[selected] || !price) {
+		if (!canvas || !canvas.current || !legs || !price) {
 			return
 		}
 
@@ -127,10 +122,9 @@ export function Graph({legs, chain, price, width, height, selected, fn}) {
 
 	// green shit
 	useEffect(() => {
-		if (!canvas.current || !legs || !legs[selected] || !price || !legs[selected].strike) {
+		if (!canvas.current || !legs || !price) {
 			return
 		}
-
 
 		const ctx = canvas.current.getContext("2d");
 
@@ -146,21 +140,22 @@ export function Graph({legs, chain, price, width, height, selected, fn}) {
 
 			let m = 0
 
-			for (let j = 0; j < legs.length; j++) {
+			for (const strike in legs) {
+				const { position, type } = legs[strike]
+				const { price, size } = chain[strike][(type ? 2 : 0) + (position ? 1 : 0)]
 
-				const { strike } = legs[j]
-
-				if (!strike) {
+				if (size <= 0) {
 					continue
 				}
 
-				const net = fn({ strike, contract, underlying })
-				if (legs[j].position) {
+				console.log("price", price, size)
+				const net = (type ? call : put)({ strike, price, underlying })
+
+				if (position) {
 					m -= net
 				} else {
 					m += net
 				}
-
 			}
 
 			m = (height/2) + ((m/(2*price))*height)
@@ -180,9 +175,9 @@ export function Graph({legs, chain, price, width, height, selected, fn}) {
 		const f = grid(canvas.current, width, height)
 		const g = numbers(canvas.current, price, width, height)
 		return () => { f(); g() }
-	}, [width, height, legs, position, fn, selected])
+	}, [width, height, legs, fn])
 
-	if (width === 0 || height === 0 || !legs || !legs[selected]) {
+	if (width === 0 || height === 0 || !legs) {
 		return null
 	}
 

@@ -1,7 +1,7 @@
 import React, {StrictMode, useState, useEffect, useRef, useCallback, useReducer} from 'react'
 import ReactDOM from 'react-dom/client'
 
-import { Graph, call, put } from './graph'
+import { Graph } from './graph'
 
 import * as Option from './option'
 
@@ -73,7 +73,7 @@ function List({items, ...rest}) {
 	)
 }
 
-function Table({chain, expiration, setStrike}) {
+function Table({chain, expiration, addLeg}) {
 	const rows = expiration ? new Array(size(chain)) : []
 
 	let i = 0
@@ -81,7 +81,7 @@ function Table({chain, expiration, setStrike}) {
 		if (e) {
 			e.preventDefault()
 		}
-		setStrike(strike)
+		addLeg(strike)
 	})
 
 	if (rows.length <= 0) {
@@ -92,7 +92,7 @@ function Table({chain, expiration, setStrike}) {
 		const orders = chain[strike]
 
 		rows[i++] = (
-			<tr onClick={(e) => (e.preventDefault(), setStrike(strike))} key={strike}>
+			<tr onClick={(e) => (e.preventDefault(), addLeg(strike))} key={strike}>
 				<td> <a href="#">    ${(strike/1000.).toFixed(2)}                </a> </td>
 				<td>  { orders[0] ? "$" + (orders[0].price/1000.).toFixed(2) : null } </td>
 				<td>  { orders[1] ? "$" + (orders[1].price/1000.).toFixed(2) : null } </td>
@@ -141,13 +141,27 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
-function Leg({type, strike, position, setType, setStrike, setPosition, selected, onClick}) {
-	// <form onSubmit={e => e.preventDefault()} >
+function Leg({strike, type, position, setType, setPosition, remove, onClick}) {
 	return (
 		<div
 			onClick={onClick}
-			className={"py-1 " + (selected ? "bg-primary" : "")}
+			className={"py-1"}
 		>
+			<button
+				className="btn btn-primary me-2 mb-2"
+				type="button"
+				id="subtract"
+				onClick={remove.bind(null, strike)}
+			>
+				-
+			</button>
+
+			<input
+				inputmode="decimal"
+				value={(strike/1000.).toFixed(2)}
+				className="me-1"
+			/>
+
 			<label
 				className="form-check-label"
 				htmlFor="position"
@@ -156,7 +170,7 @@ function Leg({type, strike, position, setType, setStrike, setPosition, selected,
 					className={"me-1 btn btn-" + (position ? "success" : "danger" )}
 					type="button"
 					id="position"
-					onClick={(e) => setPosition(!position)}
+					onClick={(e) => setPosition(strike, !position)}
 				>
 					{position ? "LONG" : "SHORT"}
 				</button>
@@ -169,17 +183,12 @@ function Leg({type, strike, position, setType, setStrike, setPosition, selected,
 					className={"me-1 btn btn-" + (type ? "success" : "danger" )}
 					type="button"
 					id="type"
-					onClick={(e) => setType(!type)}
+					onClick={(e) => setType(strike, !type)}
 				>
 					{type ? "CALL" : "PUT"}
 				</button>
 			</label>
 
-			<input
-				inputmode="decimal"
-				value={(strike/1000.).toFixed(2)}
-				className="me-auto"
-			/>
 		</div>
 	)
 }
@@ -208,40 +217,10 @@ const Dashboard = () => {
 	const [underlyingPrice, setUnderlyingPrice] = useState(0)
 	const [width,           setWidth]           = useState(window.innerWidth)
 	const [height,          setHeight]          = useState(window.innerHeight)
-	const [selected,        setSelected]        = useState(0)
 
-	const [legs, dispatch] = useReducer((legs, {i, ...rest}) => {
-		switch (i) {
-		case Infinity:
-			return [
-				...legs,
-				{
-					position: true,
-					type: true,
-					strike: 0,
-					...rest
-				}
-			]
-		case -1:
-			return [
-				...legs.slice(0, selected),
-				...legs.slice(selected+1, legs.length),
-			]
-		default:
-			return [
-				...legs.slice(0, i),
-				{
-					...legs[i],
-					...rest
-				},
-				...(i+1 < legs.length ? legs.slice(i+1) : []),
-			];
-		}
-	}, [{
-		position: true,
-		type: true,
-		strike: 0,
-	}]);
+	const [legs,            setLegs]            = useState({})
+
+	console.log("legs", legs)
 
 	const ref = useRef(null)
 	const requests = {
@@ -283,11 +262,18 @@ const Dashboard = () => {
 	}, [])
 
 	useEffect(() => {
-		if (legs.length <= 0) {
+		if (size(legs) <= 0) {
 			return
 		}
 
-		const { type, position, strike } = legs[0]
+		let strike
+		for (strike in legs) {
+			break
+		}
+
+		let { type, position } = legs[strike]
+
+		//const { type, position, strike } = legs[0]
 		const s = Option.string({ticker, expiration, type, position, strike})
 		if (s !== Hash.get()) {
 			Hash.set(s)
@@ -463,6 +449,44 @@ const Dashboard = () => {
 		setFetching(true)
 	}, [ticker, expiration, expirations])
 
+	const remove = useCallback((key) => {
+		const { [key]: old, ...rest } = legs
+		return setLegs(rest)
+	}, [ legs ])
+
+	const setType = useCallback((key, type) => setLegs({
+		...legs,
+		[key]: {
+			...(legs[key]),
+			type,
+		}
+	}), [ legs ])
+
+	const setPosition = useCallback((key, position) => setLegs({
+		...legs,
+		[key]: {
+			...(legs[key]),
+			position,
+		}
+	}), [ legs ])
+
+	const addLeg = useCallback((strike) => {
+		const {
+			[strike]: last,
+			...rest
+		} = legs
+
+		setLegs({
+			...rest,
+			[strike]: {
+				position: true,
+				type: true,
+				...last,
+			},
+		})
+
+	}, [ legs ])
+							
 	return (
 		<React.Fragment>
 			<form onSubmit={e => e.preventDefault()} >
@@ -508,45 +532,18 @@ const Dashboard = () => {
 					max={fmt(max)}
 				/>
 
-				<button
-					className="btn btn-primary me-2 mb-2"
-					type="button"
-					id="add"
-					onClick={(e) => dispatch({ i: Infinity })}
-				>
-					+
-				</button>
-
-				<button
-					className="btn btn-primary me-2 mb-2"
-					type="button"
-					id="subtract"
-					disabled={legs.length <= 1}
-					onClick={(e) => {
-						if (selected >= legs.length-2) {
-							setSelected(legs.length-2)
-						}
-						dispatch({ i: -1 })
-					}}
-				>
-					-
-				</button>
-
 				<br />
 
-				{ legs.map(({strike, position, type}, i) => (
+				{ Object.keys(legs).map((key) => (
 					<React.Fragment>
 						<Leg
-							selected={i == selected}
-							type={type}
-							strike={strike}
-							position={position}
-							setType={(type) =>         dispatch({ i, type     })}
-							setStrike={(strike) =>     dispatch({ i, strike   })}
-							setPosition={(position) => dispatch({ i, position })}
-							onClick={(e) => {
-								setSelected(i)
-							}}
+							strike={key}
+							type={legs[key].type}
+							key={key}
+							position={legs[key].position}
+							remove={remove}
+							setType={setType}
+							setPosition={setPosition}
 						/>
 					</React.Fragment>
 				)) }
@@ -557,11 +554,9 @@ const Dashboard = () => {
 				width={Math.min(width-16, height)}
 				height={Math.min(width-16, height)}
 				chain={chain}
-				selected={selected}
 				legs={legs}
-				fn={legs[selected].type ? call : put}
 			/>
-			<Table chain={chain} expiration={expiration} setStrike={(strike) => dispatch({ i: selected, strike })} />
+			<Table chain={chain} expiration={expiration} addLeg={addLeg}/>
 		</React.Fragment>
 	)
 }
