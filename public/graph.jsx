@@ -8,7 +8,6 @@ export function call({ strike, contract, underlying }) {
 	return Math.max(underlying - strike, -contract)
 }
 
-
 export function put({ strike, contract, underlying }) {
 	if (!contract) {
 		contract = 0
@@ -71,7 +70,6 @@ function grid(canvas, width, height) {
 
 	return ctx.clearRect.bind(ctx, 0, 0, width, height)
 }
-
 
 export function Graph({legs, chain, price, width, height, fn, strikes}) {
 	const [x, setX] = useState(0)
