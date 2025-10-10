@@ -142,13 +142,13 @@ export function Graph({legs, chain, price, width, height, fn}) {
 
 			for (const strike in legs) {
 				const { position, type } = legs[strike]
-				const { price, size } = chain[strike][(type ? 2 : 0) + (position ? 1 : 0)]
+				const i = (type ? 2 : 0) + (position ? 1 : 0)
+				const { price,    size } = chain[strike][i]
 
 				if (size <= 0) {
 					continue
 				}
 
-				console.log("price", price, size)
 				const net = (type ? call : put)({ strike, price, underlying })
 
 				if (position) {

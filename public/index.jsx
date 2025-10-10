@@ -141,7 +141,7 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
-function Leg({strike, type, position, setType, setPosition, remove, onClick}) {
+function Leg({strike, type, position, setType, setPosition, remove, edit, onClick}) {
 	return (
 		<div
 			onClick={onClick}
@@ -158,8 +158,13 @@ function Leg({strike, type, position, setType, setPosition, remove, onClick}) {
 
 			<input
 				inputmode="decimal"
+				pattern="^\d*\.\d{2}$"
+				type="number"
+				step="0.50"
+				min="0.50"
 				value={(strike/1000.).toFixed(2)}
 				className="me-1"
+				onChange={(e) => edit(strike, e.target.value*1000)}
 			/>
 
 			<label
@@ -219,8 +224,6 @@ const Dashboard = () => {
 	const [height,          setHeight]          = useState(window.innerHeight)
 
 	const [legs,            setLegs]            = useState({})
-
-	console.log("legs", legs)
 
 	const ref = useRef(null)
 	const requests = {
@@ -470,6 +473,33 @@ const Dashboard = () => {
 		}
 	}), [ legs ])
 
+	const edit = useCallback((key, strike) => {
+		const {
+			[key]: last,
+			...rest
+		} = legs
+
+		if (strike > key) {
+			while (strike > 0 && strike < 1000000 && ((strike in legs) || !(strike in chain))) {
+				strike += 500
+			}
+		} else {
+			while (strike > 0 && strike < 1000000 && ((strike in legs) || !(strike in chain))) {
+				strike -= 500
+			}
+		}
+
+		setLegs({
+			...rest,
+			[strike]: {
+				position: true,
+				type: true,
+				...last,
+			},
+		})
+
+	}, [ legs ])
+
 	const addLeg = useCallback((strike) => {
 		const {
 			[strike]: last,
@@ -542,6 +572,7 @@ const Dashboard = () => {
 							key={key}
 							position={legs[key].position}
 							remove={remove}
+							edit={edit}
 							setType={setType}
 							setPosition={setPosition}
 						/>
