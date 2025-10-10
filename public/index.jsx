@@ -88,11 +88,12 @@ function Table({chain, expiration, strikes, addLeg}) {
 		return null
 	}
 
-	for (let strike in chain) {
+	for (let i = 0; i < strikes.length; i++) {
+		const strike = strikes[i]
 		const orders = chain[strike]
 
-		rows[i++] = (
-			<tr onClick={(e) => (e.preventDefault(), addLeg(strike))} key={strike}>
+		rows[i] = (
+			<tr onClick={(e) => (e.preventDefault(), addLeg(i))} key={strike}>
 				<td> <a href="#">    ${(strike/1000.).toFixed(2)}                </a> </td>
 				<td>  { orders[0] ? "$" + (orders[0].price/1000.).toFixed(2) : null } </td>
 				<td>  { orders[1] ? "$" + (orders[1].price/1000.).toFixed(2) : null } </td>
@@ -141,7 +142,7 @@ const Hash = {
 	regex: /[+-]?[0-9]{0,3}\.[0-9]{0,20},[+-]?[0-9]{0,3}\.[0-9]{0,20}/
 }
 
-function Leg({strike, type, position, setType, setPosition, remove, edit, onClick}) {
+function Leg({strikes, strike, type, position, setType, setPosition, remove, edit, onClick}) {
 	return (
 		<div
 			onClick={onClick}
@@ -160,9 +161,9 @@ function Leg({strike, type, position, setType, setPosition, remove, edit, onClic
 				inputmode="decimal"
 				pattern="^\d*\.\d{2}$"
 				type="number"
-				step="0.50"
+				step="0.25"
 				min="0.50"
-				value={(strike/1000.).toFixed(2)}
+				value={(strikes[strike]/1000.).toFixed(2)}
 				className="me-1"
 				onChange={(e) => edit(strike, e.target.value*1000)}
 			/>
@@ -457,46 +458,42 @@ const Dashboard = () => {
 		setFetching(true)
 	}, [ticker, expiration, expirations])
 
-	const remove = useCallback((key) => {
-		const { [key]: old, ...rest } = legs
+	const remove = useCallback((i) => {
+		const { [i]: old, ...rest } = legs
 		return setLegs(rest)
 	}, [ legs ])
 
-	const setType = useCallback((key, type) => setLegs({
+	const setType = useCallback((i, type) => setLegs({
 		...legs,
-		[key]: {
-			...(legs[key]),
+		[i]: {
+			...(legs[i]),
 			type,
 		}
 	}), [ legs ])
 
-	const setPosition = useCallback((key, position) => setLegs({
+	const setPosition = useCallback((i, position) => setLegs({
 		...legs,
-		[key]: {
-			...(legs[key]),
+		[i]: {
+			...(legs[i]),
 			position,
 		}
 	}), [ legs ])
 
-	const edit = useCallback((key, strike) => {
+	const edit = useCallback((i, j) => {
 		const {
-			[key]: last,
+			[i]: last,
 			...rest
 		} = legs
 
-		if (strike > key) {
-			while (strike > 0 && strike < 1000000 && ((strike in legs) || !(strike in chain))) {
-				strike += 500
-			}
+		if (strikes[i] >= j) {
+			i--
 		} else {
-			while (strike > 0 && strike < 1000000 && ((strike in legs) || !(strike in chain))) {
-				strike -= 500
-			}
+			i++
 		}
 
 		setLegs({
 			...rest,
-			[strike]: {
+			[i]: {
 				position: true,
 				type: true,
 				...last,
@@ -505,22 +502,22 @@ const Dashboard = () => {
 
 	}, [ legs ])
 
-	const addLeg = useCallback((strike) => {
+	const addLeg = useCallback((i) => {
 		const {
-			[strike]: last,
+			[i]: last,
 			...rest
 		} = legs
 
 		setLegs({
 			...rest,
-			[strike]: {
+			[i]: {
 				position: true,
 				type: true,
 				...last,
 			},
 		})
 
-	}, [ legs ])
+	}, [ legs, strikes ])
 							
 	return (
 		<React.Fragment>
@@ -573,6 +570,7 @@ const Dashboard = () => {
 					<React.Fragment>
 						<Leg
 							strike={key}
+							strikes={strikes}
 							type={legs[key].type}
 							key={key}
 							position={legs[key].position}

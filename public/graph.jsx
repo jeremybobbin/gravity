@@ -73,7 +73,7 @@ function grid(canvas, width, height) {
 }
 
 
-export function Graph({legs, chain, price, width, height, fn}) {
+export function Graph({legs, chain, price, width, height, fn, strikes}) {
 	const [x, setX] = useState(0)
 	const [y, setY] = useState(0)
 	const canvas    = useRef(null)
@@ -140,15 +140,16 @@ export function Graph({legs, chain, price, width, height, fn}) {
 
 			let m = 0
 
-			for (const strike in legs) {
-				const { position, type } = legs[strike]
+			for (const key in legs) {
+				const { position, type } = legs[key]
 				const i = (type ? 2 : 0) + (position ? 1 : 0)
-				const { price,    size } = chain[strike][i]
+				const { price,    size } = chain[strikes[key]][i]
 
 				if (size <= 0) {
 					continue
 				}
 
+				const strike = strikes[key]
 				const net = (type ? call : put)({ strike, price, underlying })
 
 				if (position) {
