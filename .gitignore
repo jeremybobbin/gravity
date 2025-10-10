@@ -1,4 +1,4 @@
 Makefile
-options-n*
+game*
 node_modules
 public/*.*js

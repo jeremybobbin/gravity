@@ -8,9 +8,7 @@
 	touch $(@D)/index.html
 
 SRC=\
-	public/index.js \
-	public/option.js
-
+	public/index.js
 
 build: \
 	$(SRC) \
@@ -23,7 +21,7 @@ serve: build
 run: build
 	./$(BIN)
 
-public/index.js: public/option.js
+public/index.js:
 
 $(SRC): 
 
