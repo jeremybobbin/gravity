@@ -1,12 +1,3 @@
-.SUFFIXES: .jsx .mjs .js
-
-.jsx.mjs:
-	$(ESC) $(ESCFLAGS) $< > $@ || (rm -f $@; exit 1)
-
-.mjs.js:
-	$(ESL) $(ESLFLAGS) $< > $@ || (rm -f $@; exit 1)
-	touch $(@D)/index.html
-
 SRC=\
 	public/index.js
 
@@ -16,7 +7,7 @@ build: \
 	$(BIN)
 
 serve: build
-	./avaron
+	./(BIN)
 
 run: build
 	./$(BIN)
