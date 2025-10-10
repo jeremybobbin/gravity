@@ -1,4 +1,3 @@
 Makefile
 game*
 node_modules
-public/*.*js

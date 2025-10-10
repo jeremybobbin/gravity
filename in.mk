@@ -22,9 +22,6 @@ $(BIN): $(GO_FILES)
 $(BIN).service: in.service Makefile
 	sed 's,@PREFIX,$(PREFIX),g; s,@BIN,$(BIN),g' in.service > $@
 
-node_modules: package.json
-	$(NPM) i && touch -c node_modules
-
 install: build
 	mkdir -p $(PREFIX)/lib/systemd/system/
 	cp -f $(BIN) $(PREFIX)/bin/$(BIN)
