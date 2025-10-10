@@ -53,7 +53,7 @@ function range(object) {
 	return dates
 }
 
-function List({items, ...rest}) {
+function ListInput({items, ...rest}) {
 	const list = new Array(size(items))
 
 	let i = 0
@@ -485,9 +485,9 @@ const Dashboard = () => {
 			...rest
 		} = legs
 
-		if (strikes[i] >= j) {
+		if (strikes[i] > j && i > 0) {
 			i--
-		} else {
+		} else if (strikes[i] < j && i < strikes.length-1) {
 			i++
 		}
 
@@ -545,7 +545,7 @@ const Dashboard = () => {
 					<span class="input-group-text" id="basic-addon2">${(underlyingPrice/1000).toFixed(2)}</span>
 				</div>
 
-				<List
+				<ListInput
 					id="tickers"
 					items={tickers}
 				/>

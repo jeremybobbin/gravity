@@ -1,6 +1,6 @@
-// AAPL211119C00085000
+// AAPL211119
 
-const MIN = 1 + 6 + 1 + 8 + 1
+const MIN = 1 + 6
 const MAX = MIN + 3
 
 export function parse(s) {
@@ -12,35 +12,7 @@ export function parse(s) {
 		throw "too long"
 	}
 
-	switch (s[s.length-1]) {
-	case 'L':
-		option.position = true
-		break
-	case 'S':
-		option.position = false
-		break
-	default:
-		throw "failed to parse option position"
-	}
-
-	option.strike = parseInt(s.slice(s.length-9, s.length-1))
-
-	if (isNaN(option.strike)) {
-		throw "could not parse strike price from option string"
-	}
-
-	switch (s.slice(s.length-10, s.length-9)) {
-	case 'C':
-		option.type = true
-		break
-	case 'P':
-		option.type = false
-		break
-	default:
-		throw "failed to parse option type"
-	}
-
-	const yymmdd = s.slice(s.length-16, s.length-10)
+	const yymmdd = s.slice(s.length-6, s.length)
 
 	const y = parseInt(yymmdd.slice(0, 2))
 	const m = parseInt(yymmdd.slice(2, 4))
@@ -51,7 +23,7 @@ export function parse(s) {
 	}
 
 	option.expiration = new Date(y+2000, m-1, d)
-	option.ticker = s.slice(0, s.length-16)
+	option.ticker = s.slice(0, s.length-6)
 
 	return option
 }
@@ -65,5 +37,5 @@ export function string({ticker, expiration, type, strike, position}) {
 		.slice(2, 10)                 // 25-09-14
 		.replace(/[^0-9]+/g, '')      // 250914
 
-	return `${ticker}${date}${type ? "C" : "P" }${String(strike).padStart(8, '0')}${position ? "L" : "S" }`
+	return `${ticker}${date}`
 }
