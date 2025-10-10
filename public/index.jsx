@@ -73,7 +73,7 @@ function List({items, ...rest}) {
 	)
 }
 
-function Table({chain, expiration, addLeg}) {
+function Table({chain, expiration, strikes, addLeg}) {
 	const rows = expiration ? new Array(size(chain)) : []
 
 	let i = 0
@@ -219,6 +219,7 @@ const Dashboard = () => {
 	const [expirations,     setExpirations]     = useState(null)
 	const [fetching,        setFetching]        = useState(false)
 	const [chain,           setChain]           = useState({})
+	const [strikes,         setStrikes]         = useState([])
 	const [underlyingPrice, setUnderlyingPrice] = useState(0)
 	const [width,           setWidth]           = useState(window.innerWidth)
 	const [height,          setHeight]          = useState(window.innerHeight)
@@ -439,7 +440,11 @@ const Dashboard = () => {
 			}
 
 			try {
-				setChain(JSON.parse(r.current.responseText))
+				const body = JSON.parse(r.current.responseText)
+				const array = Object.keys(body)
+				array.sort()
+				setChain(body)
+				setStrikes(array)
 			} catch (e) {
 				console.log("error fetching expirations:", e, " - text:", r.current.responseText)
 			} finally {
@@ -585,9 +590,17 @@ const Dashboard = () => {
 				width={Math.min(width-16, height)}
 				height={Math.min(width-16, height)}
 				chain={chain}
+				strikes={strikes}
 				legs={legs}
 			/>
-			<Table chain={chain} expiration={expiration} addLeg={addLeg}/>
+
+			<Table
+				strikes={strikes}
+				chain={chain}
+				expiration={expiration}
+				addLeg={addLeg}
+			/>
+
 		</React.Fragment>
 	)
 }
